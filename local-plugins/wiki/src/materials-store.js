@@ -13,6 +13,7 @@ import {
   validateMaterialTransition, validateRawMaterial, SCHEMA_VERSION,
 } from '@local/contracts'
 import { createSerialQueue } from './queue.js'
+import { mergeSpans } from './trace.js'
 
 /**
  * @typedef {object} MaterialTable
@@ -260,6 +261,41 @@ export function createMaterialStore({ table, now = () => new Date().toISOString(
     reconcile,
     setExtractBundle,
     /**
+     * 把本知识库里来自旧数据源的原料改到副本上。幂等键不含数据源 id。
+     * @param {string} knowledgeBaseId
+     * @param {number} fromId
+     * @param {number} toId
+     */
+    retargetDatasource(knowledgeBaseId, fromId, toId) {
+      return queue.run(async () => {
+        let count = 0
+        for (const row of table.list()) {
+          if (row.knowledgeBaseId !== knowledgeBaseId || Number(row.datasourceId) !== Number(fromId)) continue
+          const next = await table.update(row.id, (cur) => ({ ...cur, datasourceId: Number(toId), updatedAt: now() }))
+          const ok = validateRawMaterial(next)
+          if (!ok.ok) throw new Error(`material record invalid: ${ok.errors.join('; ')}`)
+          count++
+        }
+        return count
+      })
+    },
+    /**
+     * 合并加工 span。同 id 覆盖，不改变 status。
+     * @param {string} id
+     * @param {object[]} spans
+     */
+    recordTrace(id, spans) {
+      return queue.run(async () => {
+        const current = table.get(id)
+        if (!current) throw new Error(`material ${id} not found`)
+        const processingTrace = mergeSpans(current.processingTrace, spans)
+        const next = await table.update(id, (cur) => ({ ...cur, processingTrace, updatedAt: now() }))
+        const ok = validateRawMaterial(next)
+        if (!ok.ok) throw new Error(`material record invalid: ${ok.errors.join('; ')}`)
+        return next
+      })
+    },
+    /**
      * 删除一条原料，并放开它的幂等键。
      * @param {string} id
      */
@@ -270,6 +306,21 @@ export function createMaterialStore({ table, now = () => new Date().toISOString(
         await table.delete(id)
         for (const [key, value] of byKey) if (value === id) byKey.delete(key)
         return true
+      })
+    },
+    /**
+     * 一次删掉多条原料。表支持批量删除时只写一次。
+     * @param {string[]} ids
+     */
+    removeMany(ids) {
+      return queue.run(async () => {
+        const present = [...new Set(ids ?? [])].filter((id) => table.get(id))
+        if (present.length === 0) return 0
+        if (typeof table.deleteMany === 'function') await table.deleteMany(present)
+        else for (const id of present) await table.delete(id)
+        const drop = new Set(present)
+        for (const [key, value] of byKey) if (drop.has(value)) byKey.delete(key)
+        return present.length
       })
     },
     get: (id) => table.get(id),

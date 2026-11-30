@@ -7,6 +7,21 @@ import { extractHashOf } from '@local/contracts'
 import { buildEvidenceBrief } from './extract-rounds.js'
 
 /**
+ * 本批原料是否都已完成模型深挖。空列表或任一仍是 no_model 脚手架都算未完成。
+ * @param {object[]} materials
+ */
+export function hasModelExtract(materials) {
+  const list = materials ?? []
+  if (list.length === 0) return false
+  return list.every((material) => {
+    const bundle = material?.extractBundle
+    if (!bundle?.sealed) return false
+    const abstain = bundle.completeness?.abstainReasons
+    return !(Array.isArray(abstain) && abstain.includes('no_model'))
+  })
+}
+
+/**
  * 已有非 no_model 封印时跳过，避免覆盖模型深挖。
  * @param {object} material
  */
@@ -98,6 +113,19 @@ export function buildExtractScaffoldDelta(material) {
         evidenceAnchors: anchor,
         aliases: [name],
         rationale: 'rule_scaffold: measure with comment',
+      })
+      continue
+    }
+    if (comment) {
+      addNode({
+        id: `scaffold:concept:${table}.${name}`,
+        kind: 'concept',
+        title: comment,
+        support: 'direct',
+        confidence: 0.4,
+        evidenceAnchors: anchor,
+        aliases: [name],
+        rationale: 'rule_scaffold: column comment',
       })
     }
   }

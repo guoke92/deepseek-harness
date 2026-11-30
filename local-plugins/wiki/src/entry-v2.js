@@ -4,18 +4,44 @@
  * Lead 工具面经 restrict 收窄。模型写页面的入口仍是 wiki_apply_decision。
  */
 import { collectTables, createWikiService } from './service.js'
+import { attachDatasourceCopies, datasourceCopyForBase, dropOrphanDatasourceCopies, isolateKnowledgeDatasources, resolveBoundDatasourceId } from './isolate-datasources.js'
 import { wikiDomainSpec } from './domain.js'
 import { defaultPolicy, validateDecision } from '@local/contracts'
 import { dispatchWiki } from './panel.js'
 import { createTaskRunner } from './tasks.js'
 import { codeMaterial, docMaterial } from './ingest.js'
+import { hasModelExtract } from './extract-scaffold.js'
 import {
   PRESET_COLLECT, PRESET_COMPILE, buildCollectPrompt, buildCompilePrompt,
-  buildDegradedResult, currentPipelineBinding, runPipelineLead,
+  buildDegradedResult, currentPipelineBinding, isActivePipelineLead, pipelineLeadStopsOnRequestError, runPipelineLead,
+  settleLeadOutcome,
 } from './pipeline-lead.js'
+
+const CORROBORATION_ACTIONS = new Set(['upsert_canonical', 'merge_identity', 'ground', 'judge_association'])
+
+function hostStageBlocked() {
+  const binding = currentPipelineBinding()
+  if (!binding?.task || binding.task.status === 'cancelled') return null
+  return { ok: false, reason: 'host stage already finished for this task' }
+}
 
 export const name = 'wiki'
 export const inject = ['tools', 'storageDomain']
+
+/**
+ * L0 成功后先记 done。Lead 没完成深挖时改成 partial，卡片不再显示采集成功。
+ * @param {object} service
+ * @param {string} knowledgeBaseId
+ * @param {number} datasourceId
+ * @param {{degraded?: boolean, status?: string, reason?: string}} settled
+ */
+async function noteCollectOutcome(service, knowledgeBaseId, datasourceId, settled) {
+  const partial = settled?.degraded === true || settled?.status === 'done_partial'
+  await service.bases.noteCollect(knowledgeBaseId, datasourceId, {
+    state: partial ? 'partial' : 'done',
+    error: partial ? String(settled?.reason ?? '') || null : null,
+  })
+}
 
 /** @param {object} ctx Cordis 上下文 */
 export function apply(ctx) {
@@ -24,11 +50,27 @@ export function apply(ctx) {
     ctx.effect(() => () => domain.close(), 'wiki.domainClose')
     const service = createWikiService({ domain })
     await service.materials.reconcile()
-    await service.adoptLegacy()
     await service.reconcileOrphans()
+    try {
+      const datasource = typeof ctx.get === 'function' ? ctx.get('localDatasource') : undefined
+      if (datasource) {
+        await isolateKnowledgeDatasources(service, datasource)
+        await dropOrphanDatasourceCopies(service, datasource)
+      }
+    } catch (err) {
+      ctx.logger?.warn?.(`wiki: datasource isolation skipped: ${String(err?.message ?? err)}`)
+    }
     return service
   })()
   ready.catch((err) => ctx.logger?.error?.(`wiki: startup failed: ${String(err?.message ?? err)}`))
+
+  if (typeof ctx.on === 'function') {
+    ctx.on('agent/request-error', (event, next) => {
+      const sessionId = event?.agent?.id ?? event?.agent?.session?.id ?? ''
+      if (pipelineLeadStopsOnRequestError(String(sessionId), event?.failure?.code)) return undefined
+      return next()
+    }, true)
+  }
 
   const tasks = createTaskRunner()
   const api = {
@@ -71,12 +113,77 @@ export function apply(ctx) {
     pages: async (knowledgeBaseId) => (await ready).pages(knowledgeBaseId),
     proposals: async (knowledgeBaseId) => (await ready).proposals(knowledgeBaseId),
     bases: async () => (await ready).bases.list(),
-    createBase: async (input) => (await ready).bases.create(input),
+    createBase: async (input) => {
+      const service = await ready
+      const base = await service.bases.create({ name: input?.name, description: input?.description })
+      const bindings = Array.isArray(input?.bindings) ? input.bindings : []
+      if (bindings.length === 0) return base
+      const datasource = typeof ctx.get === 'function' ? ctx.get('localDatasource') : undefined
+      if (!datasource?.clone) {
+        await service.bases.remove(base.id)
+        throw new Error('datasource plugin is not active')
+      }
+      try {
+        const attached = await attachDatasourceCopies(service, datasource, base.id, bindings)
+        return { ...attached.base, copies: attached.copies }
+      } catch (err) {
+        try {
+          await api.removeBase(base.id)
+        } catch (cleanup) {
+          ctx.logger?.warn?.(`wiki: create rollback failed: ${String(cleanup?.message ?? cleanup)}`)
+        }
+        throw err
+      }
+    },
     updateBase: async (id, patch) => (await ready).bases.update(id, patch),
-    removeBase: async (id) => (await ready).bases.remove(id),
-    bindDatasource: async (id, datasourceId) => (await ready).bases.bind(id, datasourceId),
-    unbindDatasource: async (id, datasourceId) => (await ready).bases.unbind(id, datasourceId),
-    setScope: async (id, datasourceId, tables) => (await ready).bases.setScope(id, datasourceId, tables),
+    removeBase: async (id) => {
+      const service = await ready
+      const removed = await service.bases.remove(id)
+      const datasource = typeof ctx.get === 'function' ? ctx.get('localDatasource') : undefined
+      if (datasource?.list && datasource?.remove) {
+        for (const row of await datasource.list()) {
+          if (row.ownerBaseId !== id) continue
+          try {
+            await datasource.remove(row.id)
+          } catch (err) {
+            removed.warnings = [...(removed.warnings ?? []), String(err?.message ?? err)]
+          }
+        }
+      }
+      return removed
+    },
+    bindDatasource: async (id, datasourceId) => {
+      const service = await ready
+      const datasource = typeof ctx.get === 'function' ? ctx.get('localDatasource') : undefined
+      if (!datasource?.clone) return service.bases.bind(id, datasourceId)
+      const copy = await datasourceCopyForBase(datasource, id, datasourceId)
+      return service.bases.bind(id, copy.id)
+    },
+    unbindDatasource: async (id, datasourceId) => {
+      const service = await ready
+      const datasource = typeof ctx.get === 'function' ? ctx.get('localDatasource') : undefined
+      const boundId = datasource
+        ? await resolveBoundDatasourceId(service, datasource, id, datasourceId)
+        : Number(datasourceId)
+      const base = await service.bases.unbind(id, boundId)
+      if (datasource?.get && datasource?.remove) {
+        const row = await datasource.get(boundId)
+        if (row?.ownerBaseId === id) {
+          try {
+            await datasource.remove(boundId)
+          } catch (err) {
+            ctx.logger?.warn?.(`wiki: datasource copy remove failed: ${String(err?.message ?? err)}`)
+          }
+        }
+      }
+      return base
+    },
+    setScope: async (id, datasourceId, tables) => {
+      const service = await ready
+      const datasource = typeof ctx.get === 'function' ? ctx.get('localDatasource') : undefined
+      const boundId = await resolveBoundDatasourceId(service, datasource, id, datasourceId)
+      return service.bases.setScope(id, boundId, tables)
+    },
     setDefault: async (id) => (await ready).bases.setDefault(id),
     setFocus: async (id) => (await ready).bases.setFocus(id),
     /**
@@ -144,6 +251,7 @@ export function apply(ctx) {
         task.phase = 'extract'
         task.message = 'rule extract scaffold'
         const scaffold = await service.scaffoldExtract(materialIds)
+        const traceWindow = { startedAt: new Date().toISOString() }
         try {
           const lead = await runPipelineLead(ctx, {
             kind: 'collect',
@@ -156,13 +264,20 @@ export function apply(ctx) {
               materialIds,
             }),
           })
-          return { ...lead, ...l0, scaffold }
+          const rows = service.listMaterials(base.id).filter((item) => materialIds.includes(item.id))
+          const settled = settleLeadOutcome('collect', lead, { ...l0, scaffold }, hasModelExtract(rows))
+          await service.recordCollectTrace(materialIds, settled, { ...traceWindow, finishedAt: new Date().toISOString() })
+          await noteCollectOutcome(service, base.id, id, settled)
+          return settled
         } catch (err) {
           if (err?.code === 'cancelled') throw err
           const reason = String(err?.message ?? err)
           ctx.logger?.warn?.(`wiki-collect lead unavailable: ${reason}; keeping L0 + scaffold`)
           task.message = reason
-          return buildDegradedResult('collect', { ...l0, scaffold }, reason)
+          const settled = buildDegradedResult('collect', { ...l0, scaffold }, reason)
+          await service.recordCollectTrace(materialIds, settled, { ...traceWindow, finishedAt: new Date().toISOString() })
+          await noteCollectOutcome(service, base.id, id, settled)
+          return settled
         }
       }, {
         datasourceId: Number.isInteger(id) && id > 0 ? id : undefined,
@@ -179,6 +294,7 @@ export function apply(ctx) {
           knowledgeBaseId: base.id,
           signal: task.controller.signal,
         })
+        const traceWindow = { startedAt: new Date().toISOString() }
         try {
           const lead = await runPipelineLead(ctx, {
             kind: 'compile',
@@ -187,14 +303,19 @@ export function apply(ctx) {
             task,
             prompt: buildCompilePrompt({ knowledgeBaseId: base.id }),
           })
-          return { ...lead, ...projected }
+          const corroborated = Number(lead.appliedJudgements) > 0
+          const settled = settleLeadOutcome('compile', lead, projected, lead.status === 'done' && corroborated)
+          await service.noteCompileLead(base.id, projected, settled, { ...traceWindow, finishedAt: new Date().toISOString() })
+          return settled
         } catch (err) {
           if (err?.code === 'cancelled') throw err
           const reason = String(err?.message ?? err)
           ctx.logger?.warn?.(`wiki-compile lead unavailable: ${reason}; keeping technical projection`)
           task.message = reason
           await service.noteNoModel(base.id, `pipeline lead unavailable; technical projection only (${reason})`)
-          return buildDegradedResult('compile', projected, reason)
+          const settled = buildDegradedResult('compile', projected, reason)
+          await service.noteCompileLead(base.id, projected, settled, { ...traceWindow, finishedAt: new Date().toISOString() })
+          return settled
         }
       }, { knowledgeBaseId })
     },
@@ -208,15 +329,16 @@ export function apply(ctx) {
       if (!datasource) throw new Error('datasource plugin is not active')
       const service = await ready
       const base = service.resolveBase(opts.knowledgeBaseId)
-      service.requireBound(base.id, datasourceId)
+      const boundId = await resolveBoundDatasourceId(service, datasource, base.id, datasourceId)
+      service.requireBound(base.id, boundId)
       const policy = { ...defaultPolicy().wiki }
       if (opts.profileSampleRows) policy.profileSampleRows = opts.profileSampleRows
       const listed = await datasource.list()
-      const source = listed.find((item) => item.id === Number(datasourceId))
-      const tables = collectTables(base, datasourceId, opts.tables, source?.scope?.tables)
+      const source = listed.find((item) => item.id === Number(boundId))
+      const tables = collectTables(base, boundId, opts.tables, source?.scope?.tables)
       let produced
       try {
-        produced = await datasource.collect(datasourceId, {
+        produced = await datasource.collect(boundId, {
           tables,
           policy,
           signal: opts.signal,
@@ -225,14 +347,14 @@ export function apply(ctx) {
         })
       } catch (err) {
         const cancelled = err?.code === 'cancelled'
-        await service.bases.noteCollect(base.id, datasourceId, {
+        await service.bases.noteCollect(base.id, boundId, {
           state: cancelled ? 'cancelled' : 'failed',
           error: cancelled ? null : String(err?.message ?? err),
         })
         throw err
       }
       const stored = await api.captureAll(produced.materials.map((item) => ({ ...item, knowledgeBaseId: base.id })))
-      await service.bases.noteCollect(base.id, datasourceId, { state: 'done', error: null })
+      await service.bases.noteCollect(base.id, boundId, { state: 'done', error: null })
       return {
         captured: stored.captured,
         reused: stored.reused,
@@ -265,9 +387,9 @@ export function apply(ctx) {
       schema: { type: 'string' },
       render: (_args, value) => [{ type: 'text', text: String(value) }],
     },
-    execute: async (args) => {
+    execute: async (args, exec) => {
       try {
-        return JSON.stringify(await def.run(await ready, args ?? {}), null, 2)
+        return JSON.stringify(await def.run(await ready, args ?? {}, exec), null, 2)
       } catch (err) {
         return JSON.stringify({ error: String(err?.message ?? err) })
       }
@@ -309,9 +431,10 @@ export function apply(ctx) {
       reason: { type: 'string' },
     },
     required: ['status'],
-    run: async (_svc, args) => {
+    run: async (_svc, args, exec) => {
       const binding = currentPipelineBinding()
       if (!binding) return { ok: false, reason: 'no active pipeline task' }
+      if (!isActivePipelineLead(exec?.agent)) return { ok: false, reason: 'not the pipeline lead' }
       const payload = {
         ok: true,
         status: args.status === 'done' ? 'done' : 'done_partial',
@@ -332,12 +455,16 @@ export function apply(ctx) {
       profileSampleRows: { type: 'number' },
     },
     required: ['datasourceId'],
-    run: async (_svc, args) => api.collectL0(args.datasourceId, {
-      knowledgeBaseId: args.knowledgeBaseId,
-      tables: args.tables ?? null,
-      profileSampleRows: args.profileSampleRows,
-      signal: currentPipelineBinding()?.task?.controller?.signal,
-    }),
+    run: async (_svc, args) => {
+      const blocked = hostStageBlocked()
+      if (blocked) return blocked
+      return api.collectL0(args.datasourceId, {
+        knowledgeBaseId: args.knowledgeBaseId,
+        tables: args.tables ?? null,
+        profileSampleRows: args.profileSampleRows,
+        signal: currentPipelineBinding()?.task?.controller?.signal,
+      })
+    },
   })
   tool({
     name: 'wiki_list_pipeline_materials',
@@ -357,7 +484,11 @@ export function apply(ctx) {
           sourceType: item.sourceType,
           status: item.status,
           sealed: Boolean(item.extractBundle?.sealed),
-          nodes: item.extractBundle?.nodes?.length ?? 0,
+          nodes: (item.extractBundle?.nodes ?? []).slice(0, 40).map((node) => ({
+            id: node.id, kind: node.kind, title: node.title,
+          })),
+          nodeCount: item.extractBundle?.nodes?.length ?? 0,
+          omittedNodeCount: Math.max(0, (item.extractBundle?.nodes?.length ?? 0) - 40),
           links: item.extractBundle?.links?.length ?? 0,
           completeness: item.extractBundle?.completeness ?? null,
         }))
@@ -392,10 +523,13 @@ export function apply(ctx) {
   })
   tool({
     name: 'wiki_extract_seal',
-    description: '封印 extractBundle。省略 completeness 时按 no_model 降级封印。',
+    description: '封印 extractBundle。',
     properties: {
       materialId: { type: 'string' },
-      completeness: { type: 'object' },
+      completeness: {
+        type: 'object',
+        description: '深挖结论。省略时记为 no_model，不视为深挖完成',
+      },
     },
     required: ['materialId'],
     run: (svc, args) => svc.sealExtract(args.materialId, args.completeness ?? null),
@@ -407,11 +541,15 @@ export function apply(ctx) {
       knowledgeBaseId: { type: 'string' },
       materialId: { type: 'string', description: '可选，只投影一条' },
     },
-    run: async (svc, args) => svc.projectTechnical({
-      knowledgeBaseId: activeBaseId(svc, args.knowledgeBaseId),
-      materialId: args.materialId,
-      signal: currentPipelineBinding()?.task?.controller?.signal,
-    }),
+    run: async (svc, args) => {
+      const blocked = hostStageBlocked()
+      if (blocked) return blocked
+      return svc.projectTechnical({
+        knowledgeBaseId: activeBaseId(svc, args.knowledgeBaseId),
+        materialId: args.materialId,
+        signal: currentPipelineBinding()?.task?.controller?.signal,
+      })
+    },
   })
   tool({
     name: 'wiki_corroborate_apply',
@@ -421,7 +559,12 @@ export function apply(ctx) {
       judgements: { type: 'array', items: { type: 'object' } },
     },
     required: ['judgements'],
-    run: (svc, args) => svc.applyJudgements(activeBaseId(svc, args.knowledgeBaseId), args.judgements),
+    run: async (svc, args) => {
+      const result = await svc.applyJudgements(activeBaseId(svc, args.knowledgeBaseId), args.judgements)
+      const knowledge = (result.actions ?? []).filter((action) => CORROBORATION_ACTIONS.has(action)).length
+      currentPipelineBinding()?.noteJudgement?.(knowledge)
+      return result
+    },
   })
   tool({
     name: 'wiki_note_no_model',
@@ -505,12 +648,13 @@ export function apply(ctx) {
     description: '提交一条 wiki 决策（new / update / delete）。经契约校验后落地：置信度高则发布，中等进草稿，低则只记日志；delete 只生成删除提议，不直接删页。new 必须给 body 与 pageType；update 只能给 body 或 patch 其一。',
     properties: {
       decision: { type: 'object', description: '决策：{schemaVersion:1, action, slug, pageType?, confidence(0-1), rationale(<=200字), evidenceRefs(原料 id 数组), body?(string|null), patch?({upsert?, remove?})}' },
+      knowledgeBaseId: { type: 'string', description: '知识库 id。省略时使用当前选中的知识库，否则使用默认知识库' },
     },
     required: ['decision'],
     run: async (svc, args) => {
       const checked = validateDecision(args.decision)
       if (!checked.ok) throw new Error(`decision invalid: ${checked.errors.join('; ')}`)
-      return svc.decide(args.decision, { source: 'agent' })
+      return svc.decide(args.decision, { source: 'agent', knowledgeBaseId: activeBaseId(svc, args.knowledgeBaseId) })
     },
   })
   tool({
@@ -555,11 +699,15 @@ export function apply(ctx) {
       tables: { type: 'array', items: { type: 'string' }, description: '表范围，缺省全部' },
     },
     required: ['datasourceId'],
-    run: (_svc, args) => api.collectL0(args.datasourceId, {
-      knowledgeBaseId: args.knowledgeBaseId,
-      tables: args.tables ?? null,
-      profileSampleRows: args.profileSampleRows,
-    }),
+    run: (_svc, args) => {
+      const blocked = hostStageBlocked()
+      if (blocked) return blocked
+      return api.collectL0(args.datasourceId, {
+        knowledgeBaseId: args.knowledgeBaseId,
+        tables: args.tables ?? null,
+        profileSampleRows: args.profileSampleRows,
+      })
+    },
   })
   tool({
     name: 'wiki_compile',
@@ -567,7 +715,11 @@ export function apply(ctx) {
     properties: {
       knowledgeBaseId: { type: 'string', description: '知识库 id。省略时使用当前选中的知识库，否则使用默认知识库' },
     },
-    run: (_svc, args) => api.compile(args.knowledgeBaseId),
+    run: (_svc, args) => {
+      const blocked = hostStageBlocked()
+      if (blocked) return blocked
+      return api.compile(args.knowledgeBaseId)
+    },
   })
   tool({
     name: 'wiki_ingest_code',

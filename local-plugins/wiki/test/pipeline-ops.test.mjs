@@ -107,14 +107,18 @@ test('service projectTechnical and applyJudgements write without host corroborat
   const projected = await svc.projectTechnical({ knowledgeBaseId: base.id })
   assert.equal(projected.decided, 1)
   assert.equal(svc.materials.get(captured.id).status, 'decided')
+  const entity = svc.pages(base.id).find((page) => page.pageType === 'entity')
+  assert.match(entity.published.body, /## 抽取/)
+  assert.match(entity.published.body, /模型深挖/)
+  assert.match(entity.published.body, /订单状态/)
   const applied = await svc.applyJudgements(base.id, [{
     action: 'upsert_canonical',
     confidence: 0.9,
     evidenceAnchors: [{ assertionKey: 'column:order_status', materialId: captured.id }],
-    object: { kind: 'concept', title: '订单状态', support: 'direct' },
+    object: { kind: 'concept', title: '订单状态', caliber: 'accepted', support: 'direct' },
   }])
   assert.equal(applied.applied, 1)
-  assert.ok(svc.listCanonical(base.id).some((row) => row.title === '订单状态'))
+  assert.equal(svc.listCanonical(base.id).find((row) => row.title === '订单状态').caliber, 'accepted')
 })
 
 test('reject extract commit without valid anchors still requires contract shape', () => {

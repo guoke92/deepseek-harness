@@ -7,10 +7,9 @@ description: 知识库编译 lead 流程：宿主已完成技术投影后，跨�
 
 宿主已跑完规则页与技术投影。你只做印证：
 
-1. `wiki_pipeline_report(phase=corroborate)`（禁止 `wiki_project_technical`）
-2. 检查 `wiki_list_pipeline_materials` 的 extractBundle；缺封印可补挖，不重跑整库 L0
-3. 产出 judgements → `wiki_corroborate_apply`
+1. 检查 extractBundle；缺封印可补挖，不重跑 L0，不调用 `wiki_project_technical`
+2. `wiki_corroborate_apply`。带锚点的 `accepted` 会保留
+3. 至少一条 `upsert_canonical`、`merge_identity`、`ground` 或 `judge_association` 之后才能以 done 收尾
 4. 无法印证 → `wiki_note_no_model` + `done_partial`
-5. `wiki_pipeline_finish`
 
-禁止把 Markdown Decision 当主产物。无锚点不得 `accepted`。
+子任务不能调用 `wiki_pipeline_finish`。不要把 Markdown Decision 当主产物。

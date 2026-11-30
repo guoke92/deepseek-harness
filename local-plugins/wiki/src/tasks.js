@@ -50,10 +50,11 @@ export function createTaskRunner() {
       current = task
       void Promise.resolve().then(() => run(task)).then((result) => {
         if (task.status === 'cancelled') return
+        const partial = Boolean(result?.degraded) || result?.status === 'done_partial'
         task.status = 'done'
-        task.phase = 'done'
+        task.phase = partial ? 'done_partial' : 'done'
         task.result = result ?? null
-        task.message = ''
+        task.message = partial ? String(result?.reason ?? '') : ''
       }, (error) => {
         if (task.status === 'cancelled' || error?.code === 'cancelled') {
           task.status = 'cancelled'

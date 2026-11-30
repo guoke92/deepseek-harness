@@ -20,6 +20,12 @@ export const pageRecord = z.object({
   links: z.array(z.string()),
   backlinks: z.array(z.string()),
   knowledgeBaseId: z.string().min(1).optional(),
+  processingTrace: z.array(z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    kind: z.string().min(1),
+    status: z.string().min(1),
+  }).passthrough()).optional(),
 }).passthrough()
 
 export const proposalRecord = z.object({
@@ -61,6 +67,12 @@ export const materialRecord = z.object({
   structureHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   profileHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   refreshKind: z.enum(['profile']).optional(),
+  processingTrace: z.array(z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    kind: z.string().min(1),
+    status: z.string().min(1),
+  }).passthrough()).optional(),
 }).passthrough()
 
 export const baseRecord = z.object({
@@ -73,7 +85,7 @@ export const baseRecord = z.object({
   isDefault: z.boolean().optional(),
   focused: z.boolean().optional(),
   collects: z.record(z.string(), z.object({
-    state: z.enum(['done', 'failed', 'cancelled']),
+    state: z.enum(['done', 'partial', 'failed', 'cancelled']),
     error: z.string().nullable(),
     finishedAt: z.string().nullable(),
   })).optional(),

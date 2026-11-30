@@ -11,6 +11,7 @@ import { applyCompileJudgement, putCoverageGap } from './corroborate-rounds.js'
 import { compilerFor } from './compilers.js'
 import { applyDecisions } from './apply.js'
 import { projectMaterial } from './project.js'
+import { recordedPageSpans } from './trace.js'
 import './db-compiler.js'
 import './deposit-compiler.js'
 import './code-compiler.js'
@@ -118,6 +119,7 @@ export function sealNoModelExtract(material) {
  *   page: Function,
  *   proposals: Function,
  *   env: object,
+ *   recordPageTrace?: Function,
  * }} svc
  * @param {{knowledgeBaseId: string, materialId?: string, signal?: AbortSignal}} opts
  */
@@ -145,6 +147,7 @@ export async function projectTechnical(svc, opts) {
       continue
     }
     if (material.status === 'failed') await svc.materials.transition(material.id, 'captured')
+    const startedAt = svc.env.now()
     try {
       const compiled = compiler.compile(material, {
         knowledgeBaseId: baseId,
@@ -155,6 +158,7 @@ export async function projectTechnical(svc, opts) {
       })
       const decisions = Array.isArray(compiled) ? compiled : compiled?.decisions
       const okWithoutDecisions = !Array.isArray(compiled) && compiled?.okWithoutDecisions === true
+      let batch = null
       if (!decisions?.length && !okWithoutDecisions) {
         const reason = 'compiler returned no decisions'
         await svc.materials.transition(material.id, 'failed', { failureReason: reason })
@@ -166,9 +170,12 @@ export async function projectTechnical(svc, opts) {
       if (decisions?.length) {
         const stamped = decisions.map((decision) => ({
           ...decision,
+          body: decision.pageType === 'entity' && typeof decision.body === 'string'
+            ? appendExtractSection(decision.body, material.extractBundle)
+            : decision.body,
           evidenceRefs: decision.evidenceRefs?.length ? decision.evidenceRefs : [material.id],
         }))
-        const batch = applyDecisions(stamped, {
+        batch = applyDecisions(stamped, {
           ...svc.env,
           knowledgeBaseId: baseId,
           decisionId: `dec_${material.id}`,
@@ -182,8 +189,24 @@ export async function projectTechnical(svc, opts) {
         }
       }
       await svc.materials.transition(material.id, 'decided', { decisionId: `dec_${material.id}` })
+      const pages = (batch?.applied ?? []).filter((result) => result.outcome === 'published' || result.outcome === 'draft')
+      const finishedAt = svc.env.now()
+      if (typeof svc.recordPageTrace === 'function') {
+        const fresh = svc.materials.get(material.id)
+        for (const result of pages) {
+          const page = svc.page(result.slug, baseId)
+          const decision = (decisions ?? []).find((item) => item.slug === result.slug)
+          if (!page) continue
+          svc.recordPageTrace(result.slug, baseId, recordedPageSpans(page, fresh, {
+            outcome: result.outcome,
+            confidence: decision?.confidence,
+            startedAt,
+            finishedAt,
+          }))
+        }
+      }
       decided++
-      outcomes.push({ materialId: material.id, outcome: 'decided' })
+      outcomes.push({ materialId: material.id, outcome: 'decided', pages: pages.map((result) => result.slug) })
     } catch (err) {
       const reason = String(err?.message ?? err)
       await svc.materials.transition(material.id, 'failed', { failureReason: reason })
@@ -211,7 +234,35 @@ export async function applyJudgements(tables, knowledgeBaseId, judgements) {
     await applyCompileJudgement(tables, knowledgeBaseId, judgement)
     applied.push(judgement.action)
   }
-  return { applied: applied.length, rejected }
+  return { applied: applied.length, actions: applied, rejected }
+}
+
+const EXTRACT_SECTION_LIMIT = 40
+
+/**
+ * 把抽取节点附到表页正文。无节点时原样返回。
+ * @param {string} body
+ * @param {object} [bundle]
+ */
+export function appendExtractSection(body, bundle) {
+  const nodes = Array.isArray(bundle?.nodes) ? bundle.nodes : []
+  if (!nodes.length) return body
+  const abstain = bundle?.completeness?.abstainReasons
+  const scaffold = Array.isArray(abstain) && abstain.includes('no_model')
+  const score = bundle?.completeness?.score
+  const lines = [
+    '## 抽取',
+    '',
+    `来源：${scaffold ? '规则脚手架' : '模型深挖'}。${bundle?.completeness?.complete ? '已完成' : '未完成'}${typeof score === 'number' ? `，完整度 ${score}` : ''}。`,
+  ]
+  for (const node of nodes.slice(0, EXTRACT_SECTION_LIMIT)) {
+    const confidence = typeof node.confidence === 'number' ? `，${node.confidence}` : ''
+    lines.push(`- ${node.title ?? node.id}（${node.kind ?? 'concept'}${confidence}）`)
+  }
+  if (nodes.length > EXTRACT_SECTION_LIMIT) {
+    lines.push(`- 其余 ${nodes.length - EXTRACT_SECTION_LIMIT} 个节点未列入。`)
+  }
+  return `${String(body).replace(/\s+$/, '')}\n\n${lines.join('\n')}\n`
 }
 
 /**

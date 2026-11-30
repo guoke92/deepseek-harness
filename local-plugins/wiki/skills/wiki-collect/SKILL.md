@@ -5,11 +5,10 @@ description: 知识库采集 lead 流程：宿主已完成 L0 与规则脚手架
 
 # 知识采集 lead
 
-宿主已跑完 L0 与规则 extract 脚手架。你只做深挖：
+宿主已跑完 L0 与规则脚手架。你只做深挖：
 
-1. `wiki_pipeline_report(phase=extract)`（禁止 `wiki_collect_l0`）
-2. `wiki_list_pipeline_materials`
-3. 每表：`wiki_evidence_brief` → 多轮 `wiki_extract_commit` → `wiki_extract_seal`
-4. 可 `subagent` 按表并行；汇总后 `wiki_pipeline_finish`
+1. `wiki_list_pipeline_materials`
+2. 每表：`wiki_evidence_brief` → `wiki_extract_commit` → `wiki_extract_seal`（completeness 不含 `no_model`，沿用脚手架节点 id）
+3. 每条原料都封印后，由你调用 `wiki_pipeline_finish`
 
-L0 不可改写。节点必须有 `evidenceAnchors`。不要写页面 body。
+子任务可以提交抽取，不能收尾，也不能调用 `wiki_collect_l0`。不要写页面正文。

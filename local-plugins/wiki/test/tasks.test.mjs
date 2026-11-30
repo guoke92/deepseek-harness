@@ -23,6 +23,17 @@ test('a task can pause, resume, and cancel between steps', async () => {
   assert.equal(tasks.current().result.captured, 1)
 })
 
+test('a degraded result stays done but records done_partial', async () => {
+  const tasks = createTaskRunner()
+  tasks.start('collect', async () => ({ status: 'done_partial', degraded: true, reason: 'lead idle', captured: 2 }))
+  await new Promise((resolve) => setImmediate(resolve))
+  const current = tasks.current()
+  assert.equal(current.status, 'done')
+  assert.equal(current.phase, 'done_partial')
+  assert.equal(current.message, 'lead idle')
+  assert.equal(current.result.captured, 2)
+})
+
 test('cancel rejects the paused step and keeps the task cancelled', async () => {
   const tasks = createTaskRunner()
   let reached

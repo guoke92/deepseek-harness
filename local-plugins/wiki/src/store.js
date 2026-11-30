@@ -28,19 +28,19 @@ export function createMemoryTable(seed = []) {
 export function createWikiStore({ pages, proposals, revisions, logTable, now }) {
   return {
     pages: {
-      /**
-       * 按知识库取页面。没有 knowledgeBaseId 时只读旧的 slug 键。
-       * @param {string} slug
-       * @param {string} [knowledgeBaseId]
-       */
-      get(slug, knowledgeBaseId) {
-        if (!knowledgeBaseId) return pages.get(slug)
-        const owned = pages.get(pageKey(knowledgeBaseId, slug))
-        if (owned) return owned
-        const legacy = pages.get(slug)
-        if (legacy && (!legacy.knowledgeBaseId || legacy.knowledgeBaseId === knowledgeBaseId)) return legacy
-        return undefined
-      },
+  /**
+   * 按知识库取页面。指定知识库时不回退到没有归属的旧页面。
+   * @param {string} slug
+   * @param {string} [knowledgeBaseId]
+   */
+  get(slug, knowledgeBaseId) {
+    if (!knowledgeBaseId) return pages.get(slug)
+    const owned = pages.get(pageKey(knowledgeBaseId, slug))
+    if (owned) return owned
+    const legacy = pages.get(slug)
+    if (legacy?.knowledgeBaseId === knowledgeBaseId) return legacy
+    return undefined
+  },
       put(slug, record) {
         const base = record?.knowledgeBaseId
         if (!base) return pages.put(slug, record)
@@ -66,17 +66,17 @@ export function createWikiStore({ pages, proposals, revisions, logTable, now }) 
         if (knowledgeBaseId) {
           const owned = revisions.get(`${pageKey(knowledgeBaseId, slug)}@${version}`)
           if (owned) return owned.snapshot
+          const legacy = revisions.get(`${slug}@${version}`)
+          if (legacy?.knowledgeBaseId === knowledgeBaseId) return legacy.snapshot
+          return undefined
         }
-        const legacy = revisions.get(`${slug}@${version}`)
-        if (!legacy) return undefined
-        if (knowledgeBaseId && legacy.knowledgeBaseId && legacy.knowledgeBaseId !== knowledgeBaseId) return undefined
-        return legacy.snapshot
+        return revisions.get(`${slug}@${version}`)?.snapshot
       },
       list(slug, knowledgeBaseId) {
         return revisions.entries().map(([, v]) => v).filter((row) => {
           if (row.slug !== slug) return false
           if (!knowledgeBaseId) return true
-          return !row.knowledgeBaseId || row.knowledgeBaseId === knowledgeBaseId
+          return row.knowledgeBaseId === knowledgeBaseId
         }).sort((a, b) => a.version - b.version)
       },
     },

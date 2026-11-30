@@ -15,6 +15,7 @@ import {
   projectTechnical as runProjectTechnical, sealExtractBundle, sealNoModelExtract,
 } from './pipeline-ops.js'
 import { buildScaffoldedExtractBundle } from './extract-scaffold.js'
+import { mergeSpans, recordedMaterialSpans, recordedPageSpans } from './trace.js'
 import './db-compiler.js'
 import './deposit-compiler.js'
 import './code-compiler.js'
@@ -40,7 +41,7 @@ export function collectTables(base, datasourceId, override, fallback) {
 
 /** 把 storage domain 的 table 包成 store 需要的 get/put/entries/size 形状。 */
 
-const COLLECT_STATES = new Set(['done', 'failed', 'cancelled'])
+const COLLECT_STATES = new Set(['done', 'partial', 'failed', 'cancelled'])
 
 function normalizeCollects(value) {
   if (!value || typeof value !== 'object') return {}
@@ -77,6 +78,20 @@ function tableAdapter(table) {
     get: (k) => table.get(k),
     put: async (k, v) => { await table.put(k, v); load().set(k, v) },
     delete: async (k) => { load().delete(k); return table.delete(k) },
+    deleteMany: async (keys) => {
+      const unique = [...new Set(keys)]
+      if (typeof table.deleteMany === 'function') {
+        const removed = await table.deleteMany(unique)
+        for (const key of unique) load().delete(key)
+        return removed
+      }
+      let removed = 0
+      for (const key of unique) {
+        load().delete(key)
+        if (await table.delete(key)) removed++
+      }
+      return removed
+    },
     entries: () => [...table.entries()],
     get size() { return [...table.entries()].length },
   }
@@ -153,44 +168,61 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
   const coverage = tableAdapter(domain.table('coverage'))
   const projectTables = { canonical, retrieval, coverage, proposals: store.proposals }
   const env = { pages: store.pages, proposals: store.proposals, revisions: store.revisions, log: store.log, now }
+
+  /**
+   * 合并页面加工 span。调用方已在 service 队列内，这里不再入队。
+   * @param {string} slug
+   * @param {string} knowledgeBaseId
+   * @param {object[]} spans
+   */
+  function writePageTrace(slug, knowledgeBaseId, spans) {
+    const page = store.pages.get(slug, knowledgeBaseId)
+    if (!page || !spans?.length) return null
+    store.pages.put(slug, { ...page, processingTrace: mergeSpans(page.processingTrace, spans) })
+    return store.pages.get(slug, knowledgeBaseId)
+  }
   const scoped = (rows, knowledgeBaseId) => knowledgeBaseId ? rows.filter((row) => row.knowledgeBaseId === knowledgeBaseId) : rows
   const listBases = () => basesTable.entries().map(([, value]) => value).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
 
   /**
-   * 删除知识库附属数据：原料、页面、提议、带 kb 的修订、canonical、retrieval、coverage。
-   * 日志本波不按 kb 分片清理。
+   * 删除知识库附属数据：原料、页面、提议、修订、canonical、retrieval、coverage。
+   * 日志没有知识库字段；最后一个知识库删除时再整表清掉。
    * @param {string} knowledgeBaseId
+   * @param {Set<number>} [copyIds] 这个库绑定的数据源副本。没有知识库字段、但来自这些副本的原料一并删除。
    */
-  async function purgeKnowledgeBaseData(knowledgeBaseId) {
-    for (const item of materials.list().filter((row) => row.knowledgeBaseId === knowledgeBaseId)) {
-      await materials.remove(item.id)
+  async function purgeKnowledgeBaseData(knowledgeBaseId, copyIds = new Set()) {
+    const warnings = []
+    const step = async (run) => {
+      try {
+        await run()
+      } catch (err) {
+        warnings.push(String(err?.message ?? err))
+      }
     }
-    for (const [key, page] of pagesTable.entries()) {
-      if (page?.knowledgeBaseId === knowledgeBaseId) await pagesTable.delete(key)
-    }
-    for (const [key, proposal] of proposalsTable.entries()) {
-      if (proposal?.knowledgeBaseId === knowledgeBaseId) await proposalsTable.delete(key)
-    }
-    for (const [key, revision] of revisionsTable.entries()) {
-      if (revision?.knowledgeBaseId === knowledgeBaseId) await revisionsTable.delete(key)
-    }
-    for (const [key, row] of canonical.entries()) {
-      if (row?.knowledgeBaseId === knowledgeBaseId) await canonical.delete(key)
-    }
-    for (const [key, row] of retrieval.entries()) {
-      if (row?.knowledgeBaseId === knowledgeBaseId) await retrieval.delete(key)
-    }
-    if (coverage.get(knowledgeBaseId)) await coverage.delete(knowledgeBaseId)
+    const ownedKey = `${knowledgeBaseId}\0`
+    const materialIds = materials.list().filter((row) => (
+      row.knowledgeBaseId === knowledgeBaseId
+      || (!row.knowledgeBaseId && copyIds.has(Number(row.datasourceId)))
+    )).map((row) => row.id)
+    await step(() => materials.removeMany(materialIds))
+    await step(() => pagesTable.deleteMany([...pagesTable.entries()].filter(([key, page]) => page?.knowledgeBaseId === knowledgeBaseId || String(key).startsWith(ownedKey)).map(([key]) => key)))
+    await step(() => proposalsTable.deleteMany([...proposalsTable.entries()].filter(([, row]) => row?.knowledgeBaseId === knowledgeBaseId).map(([key]) => key)))
+    await step(() => revisionsTable.deleteMany([...revisionsTable.entries()].filter(([key, row]) => row?.knowledgeBaseId === knowledgeBaseId || String(key).startsWith(ownedKey)).map(([key]) => key)))
+    await step(() => canonical.deleteMany([...canonical.entries()].filter(([, row]) => row?.knowledgeBaseId === knowledgeBaseId).map(([key]) => key)))
+    await step(() => retrieval.deleteMany([...retrieval.entries()].filter(([, row]) => row?.knowledgeBaseId === knowledgeBaseId).map(([key]) => key)))
+    if (coverage.get(knowledgeBaseId)) await step(() => coverage.delete(knowledgeBaseId))
+    return warnings
   }
 
   /**
-   * 启动时清理指向已不存在知识库的附属行。
-   * @returns {Promise<{pages: number, proposals: number, materials: number, canonical: number, retrieval: number, coverage: number, revisions: number}>}
+   * 启动时删掉没有归属，或归属已不存在的知识库的附属行。
+   * 不把这些行收进新的知识库。没有知识库时连日志一起清掉。
+   * @returns {Promise<{pages: number, proposals: number, materials: number, canonical: number, retrieval: number, coverage: number, revisions: number, logs: number}>}
    */
   async function reconcileOrphans() {
     const baseIds = new Set(listBases().map((base) => base.id))
-    const orphan = (kb) => Boolean(kb) && !baseIds.has(kb)
-    const counts = { pages: 0, proposals: 0, materials: 0, canonical: 0, retrieval: 0, coverage: 0, revisions: 0 }
+    const orphan = (kb) => !kb || !baseIds.has(kb)
+    const counts = { pages: 0, proposals: 0, materials: 0, canonical: 0, retrieval: 0, coverage: 0, revisions: 0, logs: 0 }
     for (const item of materials.list().filter((row) => orphan(row.knowledgeBaseId))) {
       await materials.remove(item.id)
       counts.materials++
@@ -226,7 +258,49 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
       await coverage.delete(key)
       counts.coverage++
     }
+    if (baseIds.size === 0) {
+      const keys = logTable.entries().map(([key]) => key)
+      if (keys.length > 0) await logTable.deleteMany(keys)
+      counts.logs = keys.length
+    }
     return counts
+  }
+
+  /**
+   * 解除绑定：删掉这个副本在本库的原料，以及只引用这些原料的页面、提议和修订。
+   * 数据源副本本身由入口在返回后删除。模板不在这里处理。
+   * @param {string} id
+   * @param {number|string} datasourceId
+   */
+  async function dropBoundDatasource(id, datasourceId) {
+    const current = basesTable.get(id)
+    if (!current) throw new Error(`knowledge base ${id} not found`)
+    const nextId = Number(datasourceId)
+    const gone = materials.list().filter((row) => row.knowledgeBaseId === id && Number(row.datasourceId) === nextId)
+    const goneIds = new Set(gone.map((row) => row.id))
+    if (goneIds.size > 0) await materials.removeMany([...goneIds])
+    const removedSlugs = new Set()
+    const pageKeys = []
+    for (const [key, page] of pagesTable.entries()) {
+      if (page?.knowledgeBaseId !== id) continue
+      const sources = [
+        ...(Array.isArray(page.published?.sources) ? page.published.sources : []),
+        ...(Array.isArray(page.draft?.sources) ? page.draft.sources : []),
+      ]
+      if (sources.length === 0 || !sources.every((source) => goneIds.has(source))) continue
+      pageKeys.push(key)
+      removedSlugs.add(page.slug)
+    }
+    if (pageKeys.length > 0) await pagesTable.deleteMany(pageKeys)
+    const proposalKeys = [...proposalsTable.entries()].filter(([, row]) => row?.knowledgeBaseId === id && removedSlugs.has(row.slug)).map(([key]) => key)
+    if (proposalKeys.length > 0) await proposalsTable.deleteMany(proposalKeys)
+    const revisionKeys = [...revisionsTable.entries()].filter(([, row]) => row?.knowledgeBaseId === id && removedSlugs.has(row.slug)).map(([key]) => key)
+    if (revisionKeys.length > 0) await revisionsTable.deleteMany(revisionKeys)
+    const scopes = { ...(current.scopes ?? {}) }
+    const collects = { ...(current.collects ?? {}) }
+    delete scopes[String(nextId)]
+    delete collects[String(nextId)]
+    return putBase({ datasourceIds: current.datasourceIds.filter((item) => item !== nextId), scopes, collects }, current)
   }
   const ownFlag = (input, current, key) => (
     input != null && Object.prototype.hasOwnProperty.call(input, key) ? input[key] === true : current?.[key] === true
@@ -386,6 +460,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
         page: (slug, knowledgeBaseId) => store.pages.get(slug, knowledgeBaseId) ?? null,
         proposals: (knowledgeBaseId) => scoped(store.proposals.list(), knowledgeBaseId),
         env,
+        recordPageTrace: writePageTrace,
       }, opts))
     },
     /**
@@ -444,6 +519,45 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
       })
     },
     pages: (knowledgeBaseId) => scoped(store.pages.list(), knowledgeBaseId),
+    /**
+     * 采集后写入原料链路。lead 为空时只记证据推导；传入 lead 时覆盖模型深挖 span。
+     * @param {string[]} materialIds
+     * @param {object|null} lead
+     * @param {{startedAt?: string, finishedAt?: string}} [window]
+     */
+    recordCollectTrace(materialIds, lead, window = {}) {
+      return queue.run(async () => {
+        const written = []
+        for (const id of materialIds ?? []) {
+          const material = materials.get(id)
+          if (!material) continue
+          await materials.recordTrace(id, recordedMaterialSpans(material, { ...window, lead }))
+          written.push(id)
+        }
+        return { written }
+      })
+    },
+    /**
+     * 编译 lead 结束后，把印证结果写到本次投影过的页面上。
+     * @param {string} knowledgeBaseId
+     * @param {{outcomes?: {pages?: string[]}[]}} projected
+     * @param {object|null} lead
+     * @param {{startedAt?: string, finishedAt?: string}} [window]
+     */
+    noteCompileLead(knowledgeBaseId, projected, lead, window = {}) {
+      return queue.run(async () => {
+        const slugs = new Set()
+        for (const outcome of projected?.outcomes ?? []) {
+          for (const slug of outcome.pages ?? []) slugs.add(slug)
+        }
+        for (const slug of slugs) {
+          const page = store.pages.get(slug, knowledgeBaseId)
+          if (!page) continue
+          writePageTrace(slug, knowledgeBaseId, recordedPageSpans(page, null, { ...window, lead, outcome: page.status }).filter((span) => span.name === 'compile.lead' || span.id === `compile:${slug}`))
+        }
+        return { pages: slugs.size }
+      })
+    },
     page: (slug, knowledgeBaseId) => store.pages.get(slug, knowledgeBaseId) ?? null,
     proposals: (knowledgeBaseId) => scoped(store.proposals.list(), knowledgeBaseId),
     listMaterials: (knowledgeBaseId) => scoped(materials.list(), knowledgeBaseId),
@@ -508,9 +622,41 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
       remove: (id) => queue.run(async () => {
         const current = basesTable.get(id)
         if (!current) throw new Error(`knowledge base ${id} not found`)
-        await purgeKnowledgeBaseData(id)
+        const copyIds = new Set((current.datasourceIds ?? []).map(Number))
         await basesTable.delete(id)
-        return true
+        const warnings = await purgeKnowledgeBaseData(id, copyIds)
+        if (listBases().length === 0) {
+          await logTable.deleteMany(logTable.entries().map(([key]) => key))
+        }
+        return { removed: true, warnings }
+      }),
+      /**
+       * 把知识库上的数据源 id 换成它自己的副本，并带走范围、采集状态和原料。
+       * @param {string} id
+       * @param {number} fromId
+       * @param {number} toId
+       */
+      rebindDatasource: (id, fromId, toId) => queue.run(async () => {
+        const current = basesTable.get(id)
+        if (!current) throw new Error(`knowledge base ${id} not found`)
+        const previous = Number(fromId)
+        const nextId = Number(toId)
+        const scopes = { ...(current.scopes ?? {}) }
+        const collects = { ...(current.collects ?? {}) }
+        if (scopes[String(previous)]) {
+          scopes[String(nextId)] = scopes[String(previous)]
+          delete scopes[String(previous)]
+        }
+        if (collects[String(previous)]) {
+          collects[String(nextId)] = collects[String(previous)]
+          delete collects[String(previous)]
+        }
+        await materials.retargetDatasource(id, previous, nextId)
+        return putBase({
+          datasourceIds: current.datasourceIds.map((item) => item === previous ? nextId : item),
+          scopes,
+          collects,
+        }, current)
       }),
       bind: (id, datasourceId) => queue.run(async () => {
         const current = basesTable.get(id)
@@ -520,16 +666,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
         if (current.datasourceIds.includes(nextId)) return current
         return putBase({ datasourceIds: [...current.datasourceIds, nextId] }, current)
       }),
-      unbind: (id, datasourceId) => queue.run(async () => {
-        const current = basesTable.get(id)
-        if (!current) throw new Error(`knowledge base ${id} not found`)
-        const nextId = Number(datasourceId)
-        const scopes = { ...(current.scopes ?? {}) }
-        const collects = { ...(current.collects ?? {}) }
-        delete scopes[String(nextId)]
-        delete collects[String(nextId)]
-        return putBase({ datasourceIds: current.datasourceIds.filter((item) => item !== nextId), scopes, collects }, current)
-      }),
+      unbind: (id, datasourceId) => queue.run(async () => dropBoundDatasource(id, datasourceId)),
       setScope: (id, datasourceId, tables) => queue.run(async () => {
         const current = basesTable.get(id)
         if (!current) throw new Error(`knowledge base ${id} not found`)
@@ -575,28 +712,10 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
       return all.find((item) => item.focused) ?? all.find((item) => item.isDefault) ?? all[0]
     },
     /**
-     * 还没有知识库、但已经有页面或原料时，归入一个默认库，并绑定产生过原料的数据源。
+     * 不再把无主页面或原料收成知识库。启动清理由 reconcileOrphans 删除这些行。
      */
     adoptLegacy() {
-      return queue.run(async () => {
-        if (basesTable.entries().length > 0) return null
-        const mats = materials.list()
-        const pages = store.pages.list()
-        const proposals = store.proposals.list()
-        if (mats.length === 0 && pages.length === 0 && proposals.length === 0) return null
-        const datasourceIds = [...new Set(mats.map((item) => item.datasourceId).filter((id) => Number.isInteger(id) && id > 0))]
-        const base = await putBase({ name: '默认知识库', description: '', datasourceIds, isDefault: true, focused: true })
-        for (const item of mats) {
-          if (!item.knowledgeBaseId) await materials.assignBase(item.id, base.id)
-        }
-        for (const page of pages) {
-          if (!page.knowledgeBaseId) await store.pages.put(page.slug, { ...page, knowledgeBaseId: base.id })
-        }
-        for (const proposal of proposals) {
-          if (!proposal.knowledgeBaseId) await store.proposals.set(proposal.id, { knowledgeBaseId: base.id })
-        }
-        return base
-      })
+      return queue.run(async () => null)
     },
     /** 启动时清理指向已删除知识库的附属行。 */
     reconcileOrphans: () => queue.run(() => reconcileOrphans()),

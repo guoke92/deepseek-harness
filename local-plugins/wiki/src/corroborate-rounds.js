@@ -37,7 +37,7 @@ export async function applyCompileJudgement(tables, knowledgeBaseId, judgement) 
   }
   if (judgement.action === 'ground') {
     const id = groundingId(judgement.bizId, judgement.predicate, judgement.techId)
-    const caliber = judgement.caliber === 'accepted' ? 'proposed' : (judgement.caliber || 'proposed')
+    const caliber = anchoredCaliber(judgement.caliber, judgement.evidenceAnchors)
     const object = {
       id,
       kind: 'grounding',
@@ -98,8 +98,7 @@ export async function applyCompileJudgement(tables, knowledgeBaseId, judgement) 
     const id = existing?.id
       || raw.id
       || `biz_${raw.kind || 'cpt'}:${knowledgeBaseId}:${hashShort(candidateKey)}`
-    let caliber = raw.caliber || 'proposed'
-    if (caliber === 'accepted') caliber = 'proposed'
+    let caliber = anchoredCaliber(raw.caliber, judgement.evidenceAnchors)
     if (raw.support === 'implicit') caliber = 'hypothesized'
     const hitCaliber = caliber === 'hypothesized' ? 'proposed' : caliber
     const object = {
@@ -162,6 +161,12 @@ export async function putCoverageGap(tables, knowledgeBaseId, items, batchHint) 
     stats: { openGaps: nextItems.length, updatedAt: new Date().toISOString() },
     batchHint,
   })
+}
+
+function anchoredCaliber(caliber, anchors) {
+  const next = caliber || 'proposed'
+  if (next === 'accepted' && !(Array.isArray(anchors) && anchors.length > 0)) return 'proposed'
+  return next
 }
 
 function hashShort(text) {

@@ -7,14 +7,16 @@ import { randomUUID } from 'node:crypto'
 export const PRESET_COLLECT = 'wiki-collect'
 export const PRESET_COMPILE = 'wiki-compile'
 
-/** 面板 lead 可见的全局工具（与预设挂载的 subagent 工具求交）。 */
+/**
+ * 面板 lead 允许继承的全局 wiki 工具。
+ * subagent 等工具由 preset 作用域注册，不放进 allow，否则 restrict 会把它们当成未知全局工具。
+ */
 export const PIPELINE_LEAD_TOOL_ALLOW = Object.freeze([
   'wiki_pipeline_report', 'wiki_pipeline_finish',
   'wiki_list_pipeline_materials', 'wiki_get_material',
   'wiki_evidence_brief', 'wiki_extract_commit', 'wiki_extract_seal',
   'wiki_corroborate_apply', 'wiki_note_no_model', 'wiki_coverage',
   'wiki_list_materials', 'wiki_outline', 'wiki_search',
-  'subagent', 'send_message', 'interrupt_agent', 'list_agents', 'wait_agent',
 ])
 
 /** @type {{task: object, finish: (result: object) => void, fail: (err: unknown) => void}|null} */
@@ -47,19 +49,54 @@ export function restrictPipelineLeadTools(agentCtx, agent) {
     const visible = new Set((tools.schemas(agent) ?? []).map((item) => item.name))
     allow = allow.filter((name) => visible.has(name))
   }
-  while (allow.length) {
-    try {
-      tools.restrict({ allow })
-      return
-    } catch (err) {
-      const message = String(err?.message ?? err)
-      if (!message.includes('unknown global tool')) throw err
-      const named = [...message.matchAll(/"([^"]+)"/g)].map((match) => match[1])
-      const next = allow.filter((name) => !named.includes(name))
-      if (next.length === allow.length) throw err
-      allow = next
-    }
-  }
+  if (!allow.length) return
+  tools.restrict({ allow })
+}
+
+/**
+ * 面板 lead 会话。不可重试的模型错误会结束本轮；连接失败和超时仍交给 llm-retry。
+ * @param {string} sessionId
+ */
+export function isPipelineLeadSession(sessionId) {
+  return sessionId.startsWith('wiki-collect-') || sessionId.startsWith('wiki-compile-')
+}
+
+/**
+ * 当前调用方是不是这次面板 lead。子 agent 不能代替它收尾。
+ * @param {object} [agent]
+ */
+export function isActivePipelineLead(agent) {
+  const binding = activeBinding
+  if (!binding?.sessionId) return false
+  const id = agent?.id ?? agent?.session?.id ?? ''
+  return String(id) === binding.sessionId
+}
+
+/**
+ * 采集/编译 lead 遇到不可重试的模型错误时结束本轮。
+ * TRANSPORT 和 TIMEOUT 仍交给 llm-retry，避免一次连接闪断就把规则脚手架留成 no_model。
+ * @param {string} sessionId
+ * @param {string} [code]
+ * @returns {boolean}
+ */
+export function pipelineLeadStopsOnRequestError(sessionId, code) {
+  if (!isPipelineLeadSession(String(sessionId ?? ''))) return false
+  return code !== 'TRANSPORT' && code !== 'TIMEOUT'
+}
+
+/**
+ * lead 正常返回后，只有深挖/印证真正完成才算成功。
+ * @param {'collect'|'compile'} kind
+ * @param {object} lead
+ * @param {object} extras
+ * @param {boolean} upgraded collect 时是否已有非 no_model 封印
+ */
+export function settleLeadOutcome(kind, lead, extras, upgraded) {
+  if (lead?.status === 'done' && upgraded) return { ...lead, ...extras }
+  const reason = lead?.status === 'done'
+    ? (kind === 'compile' ? 'lead_finished_without_corroboration' : 'lead_finished_without_model_extract')
+    : (lead?.reason || 'lead_done_partial')
+  return buildDegradedResult(kind, { ...lead, ...extras }, reason)
 }
 
 /**
@@ -95,23 +132,32 @@ export async function runPipelineLead(ctx, opts) {
   const finished = new Promise((resolve, reject) => {
     settle = { resolve, reject }
   })
+  const sessionId = `wiki-${opts.kind}-${randomUUID()}`
 
   const binding = {
     task: opts.task,
+    sessionId,
+    appliedJudgements: 0,
+    noteJudgement(count) {
+      if (activeBinding?.task !== opts.task) return
+      binding.appliedJudgements += Number(count) || 0
+    },
     finish(result) {
-      if (settled || opts.task.status === 'cancelled') return
+      if (activeBinding?.task !== opts.task || settled || opts.task.status === 'cancelled') return
       settled = true
-      settle.resolve(result ?? { ok: true, status: 'done' })
+      settle.resolve({
+        ...(result ?? { ok: true, status: 'done' }),
+        appliedJudgements: binding.appliedJudgements,
+      })
     },
     fail(err) {
-      if (settled) return
+      if (activeBinding?.task !== opts.task || settled) return
       settled = true
       settle.reject(err instanceof Error ? err : new Error(String(err)))
     },
   }
   setPipelineBinding(binding)
 
-  const sessionId = `wiki-${opts.kind}-${randomUUID()}`
   let handle
   try {
     handle = await agents.create({
@@ -156,6 +202,8 @@ export async function runPipelineLead(ctx, opts) {
 
   try {
     handle.agent.followup({
+      id: randomUUID(),
+      role: 'user',
       content: [{ type: 'text', text: opts.prompt }],
       source: { kind: 'user' },
     })
@@ -201,20 +249,17 @@ export async function runPipelineLead(ctx, opts) {
 export function buildCollectPrompt(args) {
   const ids = args.materialIds?.length ? args.materialIds.join(',') : '（wiki_list_pipeline_materials）'
   return [
-    '你是知识库采集 lead（preset wiki-collect）。宿主已完成 L0 采集与规则 extract 脚手架。',
-    '完成深挖后必须调用 wiki_pipeline_finish。',
+    '你是知识库采集 lead。宿主已完成 L0 和规则脚手架。',
+    '每条 materialId 都封印后才能 wiki_pipeline_finish。只有你能调用 wiki_pipeline_finish。',
     `knowledgeBaseId=${args.knowledgeBaseId}`,
     `datasourceId=${args.datasourceId}`,
     `materialIds=${ids}`,
     '',
-    '强制步骤：',
-    '1. wiki_pipeline_report 报告 phase=extract',
-    '2. wiki_list_pipeline_materials 盘点原料（含脚手架 extractBundle）',
-    '3. 对每个 materialId：wiki_evidence_brief → 多轮 wiki_extract_commit → wiki_extract_seal',
-    '4. 可委派 subagent 按表并行；子任务完成后你汇总',
-    '5. 无把握时 seal completeness.complete=false 并说明 gaps',
-    '6. 全程 wiki_pipeline_report；最后 wiki_pipeline_finish(status=done|done_partial)',
-    '禁止调用 wiki_collect_l0 / wiki_collect；禁止改写 L0 断言；禁止输出 Wiki 页面 body。',
+    '对每个 materialId：wiki_evidence_brief，再 wiki_extract_commit，最后 wiki_extract_seal。',
+    'completeness 不要包含 no_model。省略 completeness 会记成未深挖。',
+    '修正脚手架节点时沿用 wiki_list_pipeline_materials 返回的 id。',
+    '子任务可以提交抽取，不能调用 wiki_pipeline_finish、wiki_collect_l0 或 wiki_collect。',
+    '不要改写 L0 断言，不要写 Wiki 页面正文。',
   ].join('\n')
 }
 
@@ -224,18 +269,15 @@ export function buildCollectPrompt(args) {
  */
 export function buildCompilePrompt(args) {
   return [
-    '你是知识库编译 lead（preset wiki-compile）。宿主已完成规则页与技术投影。',
-    '完成印证后必须调用 wiki_pipeline_finish。',
+    '你是知识库编译 lead。宿主已完成规则页和技术投影。',
+    '至少写入一条 upsert_canonical、merge_identity、ground 或 judge_association 后，才能以 done 调用 wiki_pipeline_finish。只有你能调用它。',
     `knowledgeBaseId=${args.knowledgeBaseId}`,
     '',
-    '强制步骤：',
-    '1. wiki_pipeline_report 报告 phase=corroborate',
-    '2. wiki_list_pipeline_materials 查看 extractBundle；缺封印时可委派补挖（wiki_extract_*），不要重跑 L0',
-    '3. 基于多源 bundle 产出 CompileJudgement，经 wiki_corroborate_apply 写入',
-    '4. 无锚点不得把 caliber 设为 accepted；冲突用 flag_coverage',
-    '5. 无法印证时 wiki_note_no_model，并以 done_partial finish',
-    '6. 全程 wiki_pipeline_report；最后 wiki_pipeline_finish',
-    '禁止调用 wiki_project_technical / wiki_compile；禁止把 Markdown 页面 Decision 当编译主产物。',
+    '用 wiki_list_pipeline_materials 看 extractBundle。缺封印时用 wiki_extract_* 补，不要重跑 L0。',
+    '用 wiki_corroborate_apply 写入。带 evidenceAnchors 的 accepted 会保留。',
+    '没有可印证对象时用 wiki_note_no_model，并以 done_partial 结束。',
+    '子任务可以提交印证，不能调用 wiki_pipeline_finish、wiki_project_technical 或 wiki_compile。',
+    '不要把 Markdown 页面 Decision 当主产物。',
   ].join('\n')
 }
 

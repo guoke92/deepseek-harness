@@ -38,6 +38,7 @@ window.__ModuleLoader__.load({
       newTab: '新增数据源',
       mysqlHint: '读取 MySQL 的表结构、字段和采样',
       pgHint: '读取 PostgreSQL 的表结构、字段和采样',
+      mongoHint: '读取 MongoDB 的集合、字段和采样',
       syncLater: '稍后采集',
       syncNow: '保存后立即采集',
       syncHint: '保存后可以马上采集，也可以回到数据源卡片再采集',
@@ -110,6 +111,38 @@ window.__ModuleLoader__.load({
       saved: '已保存',
       removed: '已删除',
       readerEmpty: '从左侧选择一个页面',
+      traceTitle: '加工链路',
+      traceEmpty: '还没有可核对的加工记录',
+      traceOverview: '概览',
+      traceInput: '输入',
+      traceOutput: '输出',
+      traceRaw: '原始 JSON',
+      traceStarted: '开始',
+      traceFinished: '结束',
+      traceDuration: '耗时',
+      traceStatus: '状态',
+      traceError: '失败原因',
+      traceKnowledge: '知识处理',
+      traceCollect: '采集',
+      traceCollectL0: '结构与剖析',
+      traceScaffold: '规则抽取',
+      traceExtractLead: '模型深挖',
+      traceCompile: '编译',
+      traceProject: '技术投影',
+      traceCorroborate: '印证',
+      traceDone: '已完成',
+      traceFailed: '失败',
+      traceSkipped: '未执行',
+      tracePartial: '部分完成',
+      tracePipeline: '处理流水线',
+      traceStages: '阶段',
+      traceReason_lead_idle: '模型请求没有返回，深挖没有收束，规则脚手架仍在',
+      traceReason_no_model: '模型未完成深挖，保留规则脚手架',
+      traceReason_not_extracted: '尚未抽取',
+      traceReason_no_corroboration: '尚未印证',
+      traceReason_material_missing: '来源原料已不在库中',
+      traceReason_lead_finished_without_model_extract: 'Lead 结束时仍没有模型抽取',
+      traceReason_lead_finished_without_corroboration: 'Lead 结束时覆盖清单仍只有未建模缺口',
       scopeDbMenu: '选择库',
       scopeDbRatio: '（{selected}/{total}）',
       scopeTablesLabel: '选择库表',
@@ -130,6 +163,8 @@ window.__ModuleLoader__.load({
       taskCompile: '正在编译',
       taskPaused: '已暂停',
       taskDone: '任务完成',
+      collectPartial: '已采集，深挖未完成',
+      compilePartial: '已投影，印证未完成',
       taskCancelled: '任务已取消',
       taskFailed: '任务失败',
       taskProgress: '{done}/{total}',
@@ -176,7 +211,7 @@ window.__ModuleLoader__.load({
       confirmDelete: '删除知识库「{name}」',
       confirmClear: '清空「{name}」的全部原料',
       confirmMaterial: '删除原料「{name}」',
-      confirmBodyBase: '确认后从列表移除这个知识库',
+      confirmBodyBase: '确认后删除这个知识库，以及它自己的原料、页面和数据源副本',
       confirmBodyClear: '只删除原料，已编译的页面会保留',
       confirmBodyMaterial: '删除后可以重新采集',
       confirmBodyUnbind: '解除后不再从这个数据源采集，已有原料和页面会保留',
@@ -234,6 +269,7 @@ window.__ModuleLoader__.load({
       newTab: 'New source',
       mysqlHint: 'Read MySQL tables, columns and a sample',
       pgHint: 'Read PostgreSQL tables, columns and a sample',
+      mongoHint: 'Read MongoDB collections, fields and a sample',
       syncLater: 'Collect later',
       syncNow: 'Collect after save',
       syncHint: 'Collect can start when you save, or later from the source card',
@@ -306,6 +342,38 @@ window.__ModuleLoader__.load({
       saved: 'Saved',
       removed: 'Deleted',
       readerEmpty: 'Choose a page from the list',
+      traceTitle: 'Processing trace',
+      traceEmpty: 'No processing trace to review yet',
+      traceOverview: 'Overview',
+      traceInput: 'Input',
+      traceOutput: 'Output',
+      traceRaw: 'Raw JSON',
+      traceStarted: 'Started',
+      traceFinished: 'Finished',
+      traceDuration: 'Duration',
+      traceStatus: 'Status',
+      traceError: 'Failure',
+      traceKnowledge: 'Knowledge processing',
+      traceCollect: 'Collect',
+      traceCollectL0: 'Schema and profile',
+      traceScaffold: 'Rule extract',
+      traceExtractLead: 'Model extract',
+      traceCompile: 'Compile',
+      traceProject: 'Technical projection',
+      traceCorroborate: 'Corroboration',
+      traceDone: 'Done',
+      traceFailed: 'Failed',
+      traceSkipped: 'Not run',
+      tracePartial: 'Partial',
+      tracePipeline: 'Processing pipeline',
+      traceStages: 'Stages',
+      traceReason_lead_idle: 'The model request returned nothing, so deep extract never closed and the rule scaffold remains',
+      traceReason_no_model: 'Model extract did not finish; the rule scaffold remains',
+      traceReason_not_extracted: 'Not extracted yet',
+      traceReason_no_corroboration: 'Not corroborated yet',
+      traceReason_material_missing: 'Source material is no longer stored',
+      traceReason_lead_finished_without_model_extract: 'The lead finished without a model extract',
+      traceReason_lead_finished_without_corroboration: 'The lead finished while coverage was still only the no-model gap',
       scopeDbMenu: 'Choose databases',
       scopeDbRatio: '({selected}/{total})',
       scopeTablesLabel: 'Choose tables',
@@ -326,6 +394,8 @@ window.__ModuleLoader__.load({
       taskCompile: 'Compiling',
       taskPaused: 'Paused',
       taskDone: 'Task finished',
+      collectPartial: 'Collected; deep extract did not finish',
+      compilePartial: 'Projected; corroboration did not finish',
       taskCancelled: 'Task cancelled',
       taskFailed: 'Task failed',
       taskProgress: '{done}/{total}',
@@ -372,7 +442,7 @@ window.__ModuleLoader__.load({
       confirmDelete: 'Delete knowledge base "{name}"',
       confirmClear: 'Clear every material in "{name}"',
       confirmMaterial: 'Delete material "{name}"',
-      confirmBodyBase: 'This removes the knowledge base from the list',
+      confirmBodyBase: 'This deletes the knowledge base and its own materials, pages, and data source copy',
       confirmBodyClear: 'Materials are deleted. Compiled pages stay',
       confirmBodyMaterial: 'You can collect it again after deletion',
       confirmBodyUnbind: 'This base will stop collecting from the source. Materials and pages stay',
@@ -535,6 +605,13 @@ window.__ModuleLoader__.load({
         h('rect', { x: 2, y: 3, width: 4, height: 10, rx: 1, stroke: 'currentColor', strokeWidth: 1.2 }),
         h('rect', { x: 8, y: 3, width: 6, height: 10, rx: 1, stroke: 'currentColor', strokeWidth: 1.2 }))
     }
+    function TraceIcon() {
+      return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+        h('g', { stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'square' },
+          h('path', { d: 'M21 21H3V3' }),
+          h('path', { d: 'm20.5 8-5 5-4-4-5 5' }),
+        ))
+    }
     function ReaderIcon() {
       return h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
         h('rect', { x: 2, y: 3, width: 5, height: 10, rx: 1, stroke: 'currentColor', strokeWidth: 1.2 }),
@@ -611,12 +688,14 @@ window.__ModuleLoader__.load({
 .lwiki-tab:hover, .lwiki-tab[aria-selected='true'] { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .lwiki-tab-mark { position: absolute; top: 0; right: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-error-primary); box-shadow: 0 0 0 1.5px var(--dsw-alias-bg-base); pointer-events: none; }
 .lwiki-tab-mark[data-tone='ok'] { background: var(--dsw-alias-state-success-primary); }
+.lwiki-tab-mark[data-tone='warn'] { background: var(--dsw-alias-state-warn-primary); }
 .lwiki-tab-mark[data-tone='error'] { background: var(--dsw-alias-state-error-primary); }
 .lwiki-tab-badge { position: absolute; top: -6px; right: -6px; box-sizing: border-box; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-label-primary-foreground, #fff); font-size: 9px; line-height: 14px; font-weight: 500; text-align: center; white-space: nowrap; box-shadow: 0 0 0 1.5px var(--dsw-alias-bg-base); pointer-events: none; }
 .lwiki-tab-spin { position: absolute; top: -1px; right: -1px; display: inline-flex; pointer-events: none; color: var(--dsw-alias-state-business-primary); }
 .lwiki-nav-accessory { display: inline-flex; align-items: center; justify-content: center; line-height: 0; color: var(--dsw-alias-state-business-primary); }
 .lwiki-nav-mark { width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-error-primary); box-shadow: 0 0 0 1.5px var(--dsw-alias-bg-base); }
 .lwiki-nav-mark[data-tone='ok'] { background: var(--dsw-alias-state-success-primary); }
+.lwiki-nav-mark[data-tone='warn'] { background: var(--dsw-alias-state-warn-primary); }
 .lwiki-nav-mark[data-tone='error'] { background: var(--dsw-alias-state-error-primary); }
 .lwiki-scope-label { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .lwiki-scope-label > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -696,6 +775,8 @@ button.lwiki-card[aria-current='page'] { background: var(--dsw-alias-interactive
 .lwiki-dialog-head, .lwiki-dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; }
 .lwiki-dialog-head h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
 .lwiki-dialog-body { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 0 16px; }
+.lwiki-dialog-compact { height: auto; }
+.lwiki-dialog-compact .lwiki-dialog-body { flex: 0 0 auto; min-height: 0; }
 .lwiki-check { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; font-size: 13px; line-height: 20px; cursor: pointer; }
 .lwiki-check input { margin: 0; }
 .lwiki-tree { margin: 0 0 8px 22px; }
@@ -741,6 +822,7 @@ button.lwiki-card[aria-current='page'] { background: var(--dsw-alias-interactive
 .lwiki-doc-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .lwiki-article { max-width: 760px; }
 .lwiki-article-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.lwiki-article-side, .lwiki-drawer-tools { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .lwiki-article-main { min-width: 0; }
 .lwiki-article-time { flex: 0 0 auto; padding-top: 6px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; white-space: nowrap; }
 .lwiki-article-title { margin: 0 0 10px; font-size: 22px; line-height: 30px; font-weight: 500; }
@@ -759,6 +841,57 @@ button.lwiki-card[aria-current='page'] { background: var(--dsw-alias-interactive
 .lwiki-ref { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: start; font-size: 13px; line-height: 20px; }
 .lwiki-ref-label { color: var(--dsw-alias-label-tertiary); }
 .lwiki-ref-links { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.lwiki-trace-dialog { height: min(720px, calc(100% - 48px)); }
+.lwiki-trace-dialog .lwiki-dialog-head { justify-content: flex-end; }
+.lwiki-trace-dialog .lwiki-dialog-head h2 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.lwiki-trace-dialog .lwiki-dialog-body { display: flex; flex-direction: column; min-height: 0; padding-top: 0; }
+.lwiki-trace { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; margin: 0; }
+.lwiki-trace-head { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 4px 12px; }
+.lwiki-trace-overline { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.06em; }
+.lwiki-trace-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lwiki-trace-doc { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 500; }
+.lwiki-trace-chip { flex: 0 0 auto; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 22px; }
+.lwiki-trace-chip[data-tone='ok'] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent); color: var(--dsw-alias-state-success-primary); }
+.lwiki-trace-chip[data-tone='warn'] { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent); color: var(--dsw-alias-state-warn-primary); }
+.lwiki-trace-chip[data-tone='error'] { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent); color: var(--dsw-alias-state-error-primary); }
+.lwiki-trace-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.lwiki-trace-stat { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.lwiki-trace-stat-label { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
+.lwiki-trace-stat-value { color: var(--dsw-alias-label-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.lwiki-trace-ruler, .lwiki-trace-row { display: grid; grid-template-columns: minmax(132px, 34%) 64px minmax(0, 1fr); align-items: center; column-gap: 8px; }
+.lwiki-trace-ruler { flex: 0 0 auto; height: 28px; padding: 0 4px; border-bottom: 0.5px dashed var(--dsw-alias-border-l3); }
+.lwiki-trace-ruler-track, .lwiki-trace-track { position: relative; height: 100%; min-width: 0; }
+.lwiki-trace-tick { position: absolute; bottom: 0; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); color: var(--dsw-alias-label-tertiary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; line-height: 14px; }
+.lwiki-trace-tick[data-edge='first'] { transform: none; align-items: flex-start; }
+.lwiki-trace-tick[data-edge='last'] { transform: translateX(-100%); align-items: flex-end; }
+.lwiki-trace-tick-line { width: 1px; height: 5px; background: var(--dsw-alias-border-l2, var(--dsw-alias-border-l3)); }
+.lwiki-trace-scroll { flex: 1 1 auto; min-height: 120px; overflow: auto; }
+.lwiki-trace-row { width: 100%; height: 34px; padding: 0 4px; border: 0; border-radius: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }
+.lwiki-trace-row:hover, .lwiki-trace-row[aria-current='true'] { background: var(--dsw-alias-interactive-bg-hover); }
+.lwiki-trace-row:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }
+.lwiki-trace-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lwiki-trace-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lwiki-trace-dur { color: var(--dsw-alias-label-tertiary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; text-align: right; }
+.lwiki-trace-track { height: 10px; }
+.lwiki-trace-bar { position: absolute; top: 1px; height: 8px; min-width: 2px; border-radius: 2px; background: var(--dsw-alias-label-tertiary); }
+.lwiki-trace-bar[data-status='done'] { background: var(--dsw-alias-state-success-primary); }
+.lwiki-trace-bar[data-status='failed'] { background: var(--dsw-alias-state-error-primary); }
+.lwiki-trace-bar[data-status='skipped'] { background: var(--dsw-alias-state-warn-primary); }
+.lwiki-trace-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-label-tertiary); }
+.lwiki-trace-dot[data-status='done'] { background: var(--dsw-alias-state-success-primary); }
+.lwiki-trace-dot[data-status='failed'] { background: var(--dsw-alias-state-error-primary); }
+.lwiki-trace-dot[data-status='skipped'] { background: var(--dsw-alias-state-warn-primary); }
+.lwiki-trace-detail-wrap { flex: 0 0 auto; min-height: 0; max-height: 42%; overflow: auto; border-top: 0.5px solid var(--dsw-alias-border-l3); padding-top: 10px; }
+.lwiki-trace-detail-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 8px; }
+.lwiki-trace-detail-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 22px; font-weight: 500; }
+.lwiki-trace-tabs { display: flex; gap: 4px; margin: 0 0 8px; }
+.lwiki-trace-tab { height: 24px; padding: 0 8px; border: 0; border-radius: 12px; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; }
+.lwiki-trace-tab[aria-selected='true'] { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.lwiki-trace-tab:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.lwiki-trace-kv { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; padding: 3px 0; font-size: 13px; line-height: 20px; }
+.lwiki-trace-kv-key { color: var(--dsw-alias-label-tertiary); }
+.lwiki-trace-kv-val { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.lwiki-trace-detail { margin: 0; padding: 10px 12px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 18px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
 .lwiki-pill-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .lwiki-settings { display: flex; width: min(920px, 100%); height: min(640px, 100%); overflow: hidden; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-1); box-shadow: var(--dsw-shadow-lv3); }
 .lwiki-settings-nav { flex: 0 0 200px; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 16px 12px; border-right: 0.5px solid var(--dsw-alias-border-l3); background: var(--dsw-alias-bg-base); }
@@ -786,6 +919,7 @@ button.lwiki-card[aria-current='page'] { background: var(--dsw-alias-interactive
 .lwiki-ds-type { flex: 0 0 auto; }
 .lwiki-ds-status { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--dsw-alias-label-secondary); }
 .lwiki-ds-status[data-tone='ok'] { color: var(--dsw-alias-state-success-primary); }
+.lwiki-ds-status[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); }
 .lwiki-ds-status[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
 .lwiki-ds-status[data-tone='active'] { color: var(--dsw-alias-state-business-primary); }
 .lwiki-ds-foot { grid-column: 2; display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 100%; min-width: 0; min-height: 36px; }
@@ -933,6 +1067,81 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
     function labelOf(translate, value) {
       const text = translate(value)
       return text === value ? value : text
+    }
+    const TRACE_NAMES = {
+      knowledge: 'traceKnowledge',
+      collect: 'traceCollect',
+      'collect.l0': 'traceCollectL0',
+      'extract.scaffold': 'traceScaffold',
+      'extract.lead': 'traceExtractLead',
+      compile: 'traceCompile',
+      'compile.project': 'traceProject',
+      'compile.lead': 'traceCorroborate',
+    }
+    const TRACE_STATUS = { done: 'traceDone', failed: 'traceFailed', skipped: 'traceSkipped' }
+    function formatTraceDuration(ms) {
+      if (typeof ms !== 'number' || !Number.isFinite(ms)) return '—'
+      if (ms < 1000) return `${Math.round(ms)}ms`
+      const seconds = ms / 1000
+      if (seconds < 60) return `${seconds.toFixed(2)}s`
+      const minutes = Math.floor(seconds / 60)
+      return `${minutes}m${(seconds - minutes * 60).toFixed(1)}s`
+    }
+    function traceText(value) {
+      const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+      return text.length > 4000 ? `${text.slice(0, 4000)}\n…` : text
+    }
+    function traceReason(translate, reason) {
+      if (!reason) return ''
+      if (reason === 'pipeline lead idle without wiki_pipeline_finish') return translate('traceReason_lead_idle')
+      const key = `traceReason_${reason}`
+      const text = translate(key)
+      return text === key ? String(reason) : text
+    }
+    function traceWindowOf(rows) {
+      let start = Infinity
+      let end = -Infinity
+      for (const { node } of rows) {
+        const opened = Date.parse(node.startedAt)
+        const closed = Date.parse(node.finishedAt)
+        if (Number.isFinite(opened)) start = Math.min(start, opened)
+        if (Number.isFinite(closed)) end = Math.max(end, closed)
+        else if (Number.isFinite(opened)) end = Math.max(end, opened + (Number(node.durationMs) || 0))
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return { start: 0, span: Math.max(1, Number(rows[0]?.node?.durationMs) || 1) }
+      return { start, span: end - start }
+    }
+    function traceBarOf(node, window) {
+      const opened = Date.parse(node.startedAt)
+      if (!Number.isFinite(opened) || !(window.span > 0)) return { left: 0, width: 0.8 }
+      const left = Math.max(0, Math.min(99, ((opened - window.start) / window.span) * 100))
+      const closed = Date.parse(node.finishedAt)
+      const dur = Number.isFinite(closed) ? Math.max(0, closed - opened) : (Number(node.durationMs) || 0)
+      const width = Math.max(0.8, Math.min(100 - left, (dur / window.span) * 100))
+      return { left, width }
+    }
+    function formatTraceClock(ms) {
+      const total = Math.max(0, Math.round(Number(ms) / 1000))
+      return `${Math.floor(total / 60)}m${String(total % 60).padStart(2, '0')}s`
+    }
+    function modelExtracted(item) {
+      const reasons = item?.extractBundle?.completeness?.abstainReasons
+      return Boolean(item?.extractBundle?.sealed) && !(Array.isArray(reasons) && reasons.includes('no_model'))
+    }
+    function displayedCollectState(saved, rows, datasourceId) {
+      const own = (rows ?? []).filter((item) => Number(item.datasourceId) === Number(datasourceId))
+      const deepMissing = own.length > 0 && !own.some(modelExtracted)
+      if (saved?.state === 'done' && deepMissing) return 'partial'
+      if (saved?.state) return saved.state
+      if (own.length) return deepMissing ? 'partial' : 'done'
+      return ''
+    }
+    function flattenTrace(nodes, depth = 0, out = []) {
+      for (const node of nodes ?? []) {
+        out.push({ node, depth })
+        flattenTrace(node.children, depth + 1, out)
+      }
+      return out
     }
     function KnowledgeIcon(props) {
       const size = props.size || 16
@@ -1176,12 +1385,15 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
     function Panel({ ctx, t, mode = 'base' }) {
       const [tab, setTab] = useState('wiki')
       const [bases, setBases] = useState([])
+      const hidingBases = useRef(new Set())
       const [baseId, setBaseId] = useState(null)
       const [sources, setSources] = useState([])
       const [materials, setMaterials] = useState([])
       const [pages, setPages] = useState([])
       const [proposals, setProposals] = useState([])
       const [page, setPage] = useState(null)
+      const [tracePick, setTracePick] = useState({ spanId: '', tab: 'overview' })
+      const [traceOpen, setTraceOpen] = useState(false)
       const [query, setQuery] = useState('')
       const [error, setError] = useState('')
       const [notice, setNotice] = useState('')
@@ -1268,18 +1480,19 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
           setJob(null)
           return
         }
+        const partial = next.phase === 'done_partial' || next.result?.degraded || next.result?.status === 'done_partial'
         if (next.kind === 'collect') {
-          const ok = next.status === 'done'
+          const tone = next.status !== 'done' ? 'error' : (partial ? 'warn' : 'ok')
           const affected = Number(next.result?.captured ?? 0) + Number(next.result?.reused ?? 0)
-          publishNavMark({ tone: ok ? 'ok' : 'error' })
+          publishNavMark({ tone })
           setTabMarks((marks) => ({
             ...marks,
-            sources: { tone: ok ? 'ok' : 'error' },
-            ...(ok && affected > 0 ? { materials: { count: affected } } : {}),
+            sources: { tone },
+            ...(affected > 0 ? { materials: { count: affected } } : {}),
           }))
         } else if (next.kind === 'compile') {
           const failed = Number(next.result?.failed ?? 0)
-          const tone = next.status === 'done' && failed === 0 ? 'ok' : 'error'
+          const tone = next.status !== 'done' || failed > 0 ? 'error' : (partial ? 'warn' : 'ok')
           const pageDelta = Math.max(0, (detail?.pages?.length ?? pages.length) - Number(taskBaseline?.pages ?? 0))
           const proposalDelta = Math.max(0, openProposalCount(detail?.proposals ?? proposals) - Number(taskBaseline?.proposals ?? 0))
           publishNavMark({ tone })
@@ -1296,7 +1509,7 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
       const load = async (id = baseId) => {
         setError('')
         const data = await takeCatalog(ctx)
-        setBases(data.bases)
+        setBases((data.bases ?? []).filter((row) => !hidingBases.current.has(row.id)))
         setSources(data.sources)
         let nextJob = null
         setJob((current) => {
@@ -1354,10 +1567,11 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
         return () => clearInterval(timer)
       }, [taskLive, compileLive, baseId])
       useEffect(() => {
-        if (!view && !showForm && !showCreate && !confirm && !settingsId && !materialFocus && !page && !menuId) return undefined
+        if (!view && !showForm && !showCreate && !confirm && !settingsId && !materialFocus && !page && !menuId && !traceOpen) return undefined
         const onKey = (event) => {
           if (event.key !== 'Escape' || busy !== '' || scopeBusy) return
-          if (confirm) setConfirm(null)
+          if (traceOpen) setTraceOpen(false)
+          else if (confirm) setConfirm(null)
           else if (showForm) closeWizard()
           else if (view) setView(null)
           else if (materialFocus) setMaterialFocus(null)
@@ -1368,7 +1582,8 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
-      }, [view, scopeBusy, showForm, showCreate, confirm, settingsId, materialFocus, page, menuId, busy])
+      }, [view, scopeBusy, showForm, showCreate, confirm, settingsId, materialFocus, page, menuId, busy, traceOpen])
+      useEffect(() => { setTraceOpen(false) }, [materialFocus, page?.slug, tab, browse])
       useEffect(() => {
         if (!menuId) return undefined
         const onPointer = (event) => {
@@ -1469,6 +1684,8 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
       const taskText = (item) => {
         if (!item) return ''
         if (item.status === 'paused') return t('taskPaused')
+        if (item.phase === 'done_partial' && item.kind === 'collect') return t('collectPartial')
+        if (item.phase === 'done_partial' && item.kind === 'compile') return t('compilePartial')
         if (item.status === 'done' && item.kind === 'collect' && item.result) {
           return t('collected').replace('{captured}', String(item.result.captured ?? 0)).replace('{reused}', String(item.result.reused ?? 0))
         }
@@ -1490,11 +1707,11 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
         return t('scopeSummary').replace('{databases}', String(names.size)).replace('{tables}', String(tables.length))
       }
       const scopeText = (id) => databaseCountText(selected?.scopes?.[String(id)]?.tables)
-      const overlay = (titleId, title, bodyNode, foot, onClose, wide) => h('div', {
+      const overlay = (titleId, title, bodyNode, foot, onClose, wide, compact) => h('div', {
         className: 'lwiki-mask',
         onClick: () => { if (busy === '' && !scopeBusy) onClose() },
       }, h('div', {
-        className: wide ? 'lwiki-dialog lwiki-dialog-wide' : 'lwiki-dialog',
+        className: `${wide ? 'lwiki-dialog lwiki-dialog-wide' : 'lwiki-dialog'}${compact ? ' lwiki-dialog-compact' : ''}`,
         role: 'dialog',
         'aria-modal': 'true',
         'aria-labelledby': titleId,
@@ -1540,7 +1757,7 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
         h('span', null, label),
         description ? h('span', { className: 'lwiki-scope-desc', title: description }, description) : null,
       )
-      const drawer = (titleId, title, bodyNode, foot, onClose, quiet) => h('div', {
+      const drawer = (titleId, title, bodyNode, foot, onClose, quiet, tools) => h('div', {
         className: 'lwiki-drawer-mask',
         onClick: () => { if (busy === '' && !scopeBusy) onClose() },
       }, h('aside', {
@@ -1552,7 +1769,10 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
       },
         h('div', { className: 'lwiki-drawer-head' },
           h('h2', { id: titleId }, title),
-          h('button', { type: 'button', className: 'lwiki-icon-btn', 'aria-label': t('close'), onClick: onClose }, h(CloseIcon)),
+          h('div', { className: 'lwiki-drawer-tools' },
+            tools || null,
+            h('button', { type: 'button', className: 'lwiki-icon-btn', 'aria-label': t('close'), onClick: onClose }, h(CloseIcon)),
+          ),
         ),
         h('div', { className: 'lwiki-drawer-body' }, bodyNode),
         foot ? h('div', { className: 'lwiki-drawer-foot' }, foot) : null,
@@ -1743,8 +1963,8 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
           fail(err)
         }
       }
-      const typeLetter = (type) => (type === 'mysql' ? 'M' : type === 'postgresql' ? 'P' : String(type || '?').slice(0, 1).toUpperCase())
-      const typeName = (type) => (type === 'mysql' ? 'MySQL' : type === 'postgresql' ? 'PostgreSQL' : String(type || ''))
+      const typeLetter = (type) => (type === 'mysql' ? 'M' : type === 'postgresql' ? 'P' : type === 'mongodb' ? 'Mg' : String(type || '?').slice(0, 1).toUpperCase())
+      const typeName = (type) => (type === 'mysql' ? 'MySQL' : type === 'postgresql' ? 'PostgreSQL' : type === 'mongodb' ? 'MongoDB' : String(type || ''))
       const connectLabel = (connection) => (connection?.status === 'failed' ? t('connectFailed') : connection?.status === 'ok' ? t('connectOk') : t('connectUnknown'))
       const connectTone = (connection) => (connection?.status === 'failed' ? 'error' : connection?.status === 'ok' ? 'ok' : undefined)
       const statusChip = (label, tone) => h('span', { className: 'lwiki-ds-status', 'data-tone': tone || undefined },
@@ -1849,7 +2069,9 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
         setSavedProbe(null)
         setAttempt(null)
         if (orphan == null) return
-        const used = bases.some((item) => (item.datasourceIds ?? []).includes(orphan)) || baseDraft.datasourceIds.includes(orphan)
+        const used = bases.some((item) => (item.datasourceIds ?? []).includes(orphan))
+          || baseDraft.datasourceIds.includes(orphan)
+          || sources.some((row) => row.clonedFrom === orphan)
         if (used) return
         try {
           await call(ctx, `/datasource ${JSON.stringify({ op: 'remove', id: orphan })}`)
@@ -2375,15 +2597,19 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
               h('button', { type: 'button', className: 'lwiki-kind', 'aria-pressed': sourceMode === 'new' ? 'true' : 'false', onClick: () => { setSourceMode('new'); setEditingId(null); setVerifiedKey(''); setSavedProbe(null); setAttempt(null); setBaseline(null) } }, t('newTab')),
             ),
             mode !== 'defaults' && sourceMode === 'existing'
-              ? (sources.length === 0 ? h('p', { className: 'lwiki-empty' }, t('emptySources')) : h('div', { className: 'lwiki-grid' }, sources.map((row) => {
-                const taken = takenIds.has(row.id)
+              ? ((() => {
+                const templates = sources.filter((row) => !row.ownerBaseId)
+                const copied = new Set(sources.filter((row) => row.ownerBaseId === (wizardBase?.id ?? baseId) && row.clonedFrom).map((row) => row.clonedFrom))
+                return templates.length === 0 ? h('p', { className: 'lwiki-empty' }, t('emptySources')) : h('div', { className: 'lwiki-grid' }, templates.map((row) => {
+                const taken = takenIds.has(row.id) || copied.has(row.id)
                 return sourceCard(row, {
                   pressed: !taken && editingId === row.id && wizardStep !== 'type',
                   disabled: taken,
                   meta: taken ? t('alreadyAdded') : `${row.host}:${row.port}/${row.database}`,
                   onOpen: () => chooseExisting(row),
                 })
-              })))
+              }))
+              })())
               : h('div', { className: 'lwiki-type-grid' },
                 h('button', {
                   type: 'button', className: 'lwiki-type', 'aria-pressed': form.type === 'mysql' ? 'true' : 'false',
@@ -2393,6 +2619,10 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
                   type: 'button', className: 'lwiki-type', 'aria-pressed': form.type === 'postgresql' ? 'true' : 'false',
                   onClick: () => chooseType('postgresql', '5432'),
                 }, h('span', { className: 'lwiki-badge' }, 'P'), h('span', { className: 'lwiki-card-title' }, 'PostgreSQL'), h('span', { className: 'lwiki-card-meta' }, t('pgHint'))),
+                h('button', {
+                  type: 'button', className: 'lwiki-type', 'aria-pressed': form.type === 'mongodb' ? 'true' : 'false',
+                  onClick: () => chooseType('mongodb', '27017'),
+                }, h('span', { className: 'lwiki-badge' }, 'Mg'), h('span', { className: 'lwiki-card-title' }, 'MongoDB'), h('span', { className: 'lwiki-card-meta' }, t('mongoHint'))),
               ),
             sourceMode === 'existing' && scopeError ? h('p', { className: 'lwiki-error', role: 'alert' }, scopeError) : null,
           ) : null,
@@ -2470,10 +2700,9 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
           h('div', { className: 'lwiki-actions' },
             h('button', { type: 'button', className: 'lwiki-btn', onClick: () => setConfirm(null) }, t('cancel')),
             h('button', {
-              type: 'button', className: 'lwiki-btn lwiki-btn-primary', disabled: busy !== '',
+              type: 'button', className: 'lwiki-btn lwiki-btn-primary', disabled: busy === confirm.kind,
               onClick: () => {
                 const pending = confirm
-                setBusy(pending.kind)
                 const line = pending.kind === 'base'
                   ? `/wiki ${JSON.stringify({ op: 'baseRemove', id: pending.id })}`
                   : pending.kind === 'source'
@@ -2483,6 +2712,24 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
                     : pending.kind === 'material'
                       ? `/wiki ${JSON.stringify({ op: 'materialRemove', id: pending.id })}`
                       : `/wiki ${JSON.stringify({ op: 'unbind', id: manageBase?.id, datasourceId: pending.id })}`
+                if (pending.kind === 'base') {
+                  hidingBases.current.add(pending.id)
+                  setBases((rows) => rows.filter((row) => row.id !== pending.id))
+                  if (settingsId === pending.id) setSettingsId(null)
+                  if (baseId === pending.id) setBaseId(null)
+                  setConfirm(null)
+                  setError('')
+                  call(ctx, line).then(() => {
+                    hidingBases.current.delete(pending.id)
+                    publishBases()
+                  }).catch((err) => {
+                    hidingBases.current.delete(pending.id)
+                    fail(err)
+                    publishBases()
+                  })
+                  return
+                }
+                setBusy(pending.kind)
                 call(ctx, line).then(() => {
                   setConfirm(null)
                   if (pending.kind === 'unbind') {
@@ -2492,18 +2739,13 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
                   }
                   if (pending.kind === 'material' && materialFocus === pending.id) setMaterialFocus(null)
                   if (pending.kind === 'clear') setMaterialFocus(null)
-                  if (pending.kind === 'base') {
-                    if (settingsId === pending.id) setSettingsId(null)
-                    if (baseId === pending.id) setBaseId(null)
-                    publishBases()
-                  }
                   if (pending.kind === 'source') flashNotice(t('removed'))
-                  return load(pending.kind === 'base' ? null : baseId)
+                  return load(baseId)
                 }).catch(fail).finally(() => setBusy(''))
               },
             }, confirm.kind === 'base' ? t('removeBase') : confirm.kind === 'source' ? t('remove') : confirm.kind === 'clear' ? t('clearMaterials') : confirm.kind === 'material' ? t('removeMaterial') : t('unbind')),
           ),
-        ), () => setConfirm(null)) : null
+        ), () => setConfirm(null), false, true) : null
       const failureStageOf = (reason) => {
         const text = String(reason || '')
         if (/^project failed:/i.test(text)) return 'project'
@@ -2626,7 +2868,8 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
         const inherited = (tables) => (tables?.length ? databaseCountText(tables) : (row.scope?.tables?.length ? t('scopeInherited') : t('scopeDefault')))
         if (showCreate) return inherited(baseDraft.scopes?.[row.id])
         const saved = settingsBase?.collects?.[String(row.id)]
-        const collect = saved?.state === 'done' ? t('collectOk') : saved?.state === 'failed' ? t('collectFail') : saved?.state === 'cancelled' ? t('taskCancelled') : t('collectNone')
+        const state = displayedCollectState(saved, settingsBase?.id === baseId ? materials : [], row.id)
+        const collect = state === 'done' ? t('collectOk') : state === 'partial' ? t('collectPartial') : state === 'failed' ? t('collectFail') : state === 'cancelled' ? t('taskCancelled') : t('collectNone')
         const tables = settingsBase?.scopes?.[String(row.id)]?.tables
         const scope = inherited(tables)
         return `${collect} · ${scope}`
@@ -2663,13 +2906,13 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
                 setBusy('create')
                 setError('')
                 try {
-                  const created = await call(ctx, `/wiki ${JSON.stringify({ op: 'baseCreate', name: baseDraft.name.trim(), description: baseDraft.description.trim() })}`)
-                  for (const datasourceId of baseDraft.datasourceIds) {
-                    await call(ctx, `/wiki ${JSON.stringify({ op: 'bind', id: created.base.id, datasourceId })}`)
-                    const tables = baseDraft.scopes?.[datasourceId]
-                    if (tables?.length) await call(ctx, `/wiki ${JSON.stringify({ op: 'setScope', id: created.base.id, datasourceId, tables })}`)
-                  }
-                  const collectId = baseDraft.collectIds[0]
+                  const bindings = baseDraft.datasourceIds.map((datasourceId) => ({
+                    datasourceId,
+                    tables: baseDraft.scopes?.[datasourceId] ?? [],
+                  }))
+                  const created = await call(ctx, `/wiki ${JSON.stringify({ op: 'baseCreate', name: baseDraft.name.trim(), description: baseDraft.description.trim(), bindings })}`)
+                  const collectSource = baseDraft.collectIds[0]
+                  const collectId = created.base.copies?.[String(collectSource)] ?? collectSource
                   setShowCreate(false)
                   setBaseDraft(emptyBase())
                   setTab('sources')
@@ -2730,7 +2973,7 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
           error ? h('p', { className: 'lwiki-error', role: 'alert' }, error) : null,
           notice ? h('p', { className: 'lwiki-intro' }, notice) : null,
           h('div', { className: 'lwiki-grid' },
-            sources.map((row) => {
+            sources.filter((row) => !row.ownerBaseId).map((row) => {
               const menuKey = `ds:${row.id}`
               return sourceCard(row, {
                 meta: row.scope?.tables?.length ? databaseCountText(row.scope.tables) : t('scopeDefault'),
@@ -2828,16 +3071,20 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
         }
         if (forThisBase && job.status === 'failed') return { state: 'failed', error: job.error }
         if (forThisBase && job.status === 'cancelled') return { state: 'cancelled' }
-        if (forThisBase && job.status === 'done') return { state: 'done' }
+        if (forThisBase && job.status === 'done') {
+          const partial = job.phase === 'done_partial' || job.result?.degraded || job.result?.status === 'done_partial'
+          return { state: partial ? 'partial' : 'done' }
+        }
         const saved = selected?.collects?.[String(id)]
-        if (saved?.state) return saved
-        if (materials.some((item) => item.datasourceId === id)) return { state: 'done' }
+        const state = displayedCollectState(saved, materials, id)
+        if (state) return { ...(saved ?? {}), state }
         return null
       }
       const collectLabelOf = (state) => {
         if (!state) return t('collectNone')
         if (state.state === 'running' || state.state === 'paused') return t('taskCollect')
         if (state.state === 'done') return t('collectOk')
+        if (state.state === 'partial') return t('collectPartial')
         if (state.state === 'failed') return t('collectFail')
         if (state.state === 'cancelled') return t('taskCancelled')
         return t('collectNone')
@@ -2845,6 +3092,7 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
       const collectToneOf = (state) => {
         if (state?.state === 'running' || state?.state === 'paused') return 'active'
         if (state?.state === 'done') return 'ok'
+        if (state?.state === 'partial') return 'warn'
         if (state?.state === 'failed') return 'error'
         return undefined
       }
@@ -2907,6 +3155,104 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
         ...(page.backlinks ?? []),
         ...pages.filter((item) => item.slug !== page.slug && (item.links ?? []).includes(page.slug)).map((item) => item.slug),
       ])] : []
+      const traceButton = h('button', {
+        type: 'button',
+        className: 'lwiki-icon-btn',
+        'aria-label': t('tracePipeline'),
+        'aria-pressed': traceOpen ? 'true' : 'false',
+        onClick: (event) => { event.stopPropagation(); setTraceOpen((open) => !open) },
+      }, h(TraceIcon))
+      const tracePanel = (tree, docTitle) => {
+        const rows = flattenTrace(tree)
+        if (!rows.length) return h('section', { className: 'lwiki-trace' }, h('p', { className: 'lwiki-empty' }, t('traceEmpty')))
+        const selected = rows.find((row) => row.node.id === tracePick.spanId)?.node ?? rows[0].node
+        const detailTab = tracePick.tab || 'overview'
+        const spanWindow = traceWindowOf(rows)
+        const stages = rows.filter((row) => row.depth === 1)
+        const stageRows = stages.length ? stages : rows
+        const stageDone = stageRows.filter((row) => row.node.status === 'done').length
+        const anyFailed = rows.some((row) => row.node.status === 'failed')
+        const anySkipped = rows.some((row) => row.node.status === 'skipped')
+        const headTone = anyFailed ? 'error' : anySkipped ? 'warn' : 'ok'
+        const headLabel = anyFailed || anySkipped ? t('tracePartial') : t('traceDone')
+        const ticks = [0, 20, 40, 60, 80, 100]
+        const overview = h(React.Fragment, null,
+          h('div', { className: 'lwiki-trace-kv' }, h('span', { className: 'lwiki-trace-kv-key' }, t('traceStatus')), h('span', { className: 'lwiki-trace-kv-val' }, labelOf(t, TRACE_STATUS[selected.status] ?? selected.status))),
+          h('div', { className: 'lwiki-trace-kv' }, h('span', { className: 'lwiki-trace-kv-key' }, t('traceStarted')), h('span', { className: 'lwiki-trace-kv-val' }, selected.startedAt || '—')),
+          h('div', { className: 'lwiki-trace-kv' }, h('span', { className: 'lwiki-trace-kv-key' }, t('traceFinished')), h('span', { className: 'lwiki-trace-kv-val' }, selected.finishedAt || '—')),
+          h('div', { className: 'lwiki-trace-kv' }, h('span', { className: 'lwiki-trace-kv-key' }, t('traceDuration')), h('span', { className: 'lwiki-trace-kv-val' }, formatTraceDuration(selected.durationMs))),
+          selected.errorMessage ? h('div', { className: 'lwiki-trace-kv' }, h('span', { className: 'lwiki-trace-kv-key' }, t('traceError')), h('span', { className: 'lwiki-trace-kv-val' }, traceReason(t, selected.errorMessage))) : null,
+          selected.output?.reason ? h('div', { className: 'lwiki-trace-kv' }, h('span', { className: 'lwiki-trace-kv-key' }, t('traceError')), h('span', { className: 'lwiki-trace-kv-val' }, traceReason(t, selected.output.reason))) : null,
+        )
+        const detail = detailTab === 'input' ? h('pre', { className: 'lwiki-trace-detail' }, traceText(selected.input ?? {}))
+          : detailTab === 'output' ? h('pre', { className: 'lwiki-trace-detail' }, traceText(selected.output ?? {}))
+            : detailTab === 'raw' ? h('pre', { className: 'lwiki-trace-detail' }, traceText(selected))
+              : overview
+        return h('section', { className: 'lwiki-trace' },
+          h('header', { className: 'lwiki-trace-head' },
+            h('div', { className: 'lwiki-trace-overline' }, t('tracePipeline')),
+            h('div', { className: 'lwiki-trace-title-row' },
+              h('h3', { className: 'lwiki-trace-doc', title: docTitle }, docTitle || t('tracePipeline')),
+              h('span', { className: 'lwiki-trace-chip', 'data-tone': headTone }, headLabel),
+            ),
+            h('div', { className: 'lwiki-trace-stats' },
+              h('span', { className: 'lwiki-trace-stat' }, h('span', { className: 'lwiki-trace-stat-label' }, t('traceDuration')), h('span', { className: 'lwiki-trace-stat-value' }, formatTraceDuration(spanWindow.span))),
+              h('span', { className: 'lwiki-trace-stat' }, h('span', { className: 'lwiki-trace-stat-label' }, t('traceStages')), h('span', { className: 'lwiki-trace-stat-value' }, `${stageDone}/${stageRows.length}`)),
+            ),
+          ),
+          h('div', { className: 'lwiki-trace-ruler', 'aria-hidden': 'true' },
+            h('span'),
+            h('span'),
+            h('span', { className: 'lwiki-trace-ruler-track' }, ticks.map((pct) => h('span', {
+              key: pct,
+              className: 'lwiki-trace-tick',
+              'data-edge': pct === 0 ? 'first' : pct === 100 ? 'last' : undefined,
+              style: { left: `${pct}%` },
+            },
+              h('span', { className: 'lwiki-trace-tick-line' }),
+              formatTraceClock((spanWindow.span * pct) / 100),
+            ))),
+          ),
+          h('div', { className: 'lwiki-trace-scroll', role: 'tree' }, rows.map(({ node, depth }) => {
+            const bar = traceBarOf(node, spanWindow)
+            return h('button', {
+              key: node.id,
+              type: 'button',
+              className: 'lwiki-trace-row',
+              role: 'treeitem',
+              'aria-current': node.id === selected.id ? 'true' : undefined,
+              onClick: () => setTracePick({ spanId: node.id, tab: detailTab }),
+            },
+              h('span', { className: 'lwiki-trace-name', style: { paddingLeft: `${depth * 14}px` } },
+                h('span', { className: 'lwiki-trace-dot', 'data-status': node.status }),
+                h('span', { className: 'lwiki-trace-label' }, labelOf(t, TRACE_NAMES[node.name] ?? node.name)),
+              ),
+              h('span', { className: 'lwiki-trace-dur' }, node.status === 'skipped' ? '—' : formatTraceDuration(node.durationMs)),
+              h('span', { className: 'lwiki-trace-track' }, h('span', {
+                className: 'lwiki-trace-bar',
+                'data-status': node.status,
+                style: { left: `${bar.left}%`, width: `${bar.width}%` },
+              })),
+            )
+          })),
+          h('div', { className: 'lwiki-trace-detail-wrap' },
+            h('div', { className: 'lwiki-trace-detail-head' },
+              h('span', { className: 'lwiki-trace-dot', 'data-status': selected.status }),
+              h('span', { className: 'lwiki-trace-detail-name' }, labelOf(t, TRACE_NAMES[selected.name] ?? selected.name)),
+              h('span', { className: 'lwiki-trace-chip', 'data-tone': selected.status === 'done' ? 'ok' : selected.status === 'failed' ? 'error' : 'warn' }, labelOf(t, TRACE_STATUS[selected.status] ?? selected.status)),
+            ),
+            h('div', { className: 'lwiki-trace-tabs', role: 'tablist' }, ['overview', 'input', 'output', 'raw'].map((id) => h('button', {
+              key: id,
+              type: 'button',
+              className: 'lwiki-trace-tab',
+              role: 'tab',
+              'aria-selected': detailTab === id ? 'true' : 'false',
+              onClick: () => setTracePick({ spanId: selected.id, tab: id }),
+            }, t(id === 'overview' ? 'traceOverview' : id === 'input' ? 'traceInput' : id === 'output' ? 'traceOutput' : 'traceRaw')))),
+            detail,
+          ),
+        )
+      }
       const pageArticle = page ? h('article', { className: 'lwiki-article' },
         h('header', { className: 'lwiki-article-head' },
           h('div', { className: 'lwiki-article-main' },
@@ -2918,7 +3264,10 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
               h('span', { className: 'lwiki-pill lwiki-pill-mono' }, page.slug),
             ),
           ),
-          editedAt ? h('time', { className: 'lwiki-article-time', dateTime: editedAt }, formatWhen(editedAt)) : null,
+          h('div', { className: 'lwiki-article-side' },
+            editedAt ? h('time', { className: 'lwiki-article-time', dateTime: editedAt }, formatWhen(editedAt)) : null,
+            browse === 'reader' ? traceButton : null,
+          ),
         ),
         h('div', { className: 'lwiki-md' }, renderMarkdown(liftZeroShares(withoutTitle(body, pageTitleText)), openWikiLink)),
         aliases.length ? h('p', { className: 'lwiki-meta' }, `${t('aliases')}${aliases.join('、')}`) : null,
@@ -2995,7 +3344,10 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
               h('span', { className: 'lwiki-pill' }, labelOf(t, materialStatusOf(file.item))),
             ),
           ),
-          (file.item.updatedAt || file.item.createdAt) ? h('time', { className: 'lwiki-article-time', dateTime: file.item.updatedAt || file.item.createdAt }, formatWhen(file.item.updatedAt || file.item.createdAt)) : null,
+          h('div', { className: 'lwiki-article-side' },
+            (file.item.updatedAt || file.item.createdAt) ? h('time', { className: 'lwiki-article-time', dateTime: file.item.updatedAt || file.item.createdAt }, formatWhen(file.item.updatedAt || file.item.createdAt)) : null,
+            browse === 'reader' ? traceButton : null,
+          ),
         ),
         (file.slice === 'table' || file.slice === 'all') ? failurePanel(file.item) : null,
         h('div', { className: 'lwiki-md' }, renderMarkdown(withoutTitle(fileMarkdown(file), file.title), openWikiLink)),
@@ -3172,12 +3524,30 @@ button.lwiki-step:focus-visible { outline: var(--dsw-focus-ring-width) solid var
           removeMaterialButton,
           () => setMaterialFocus(null),
           true,
+          traceButton,
         ) : null,
         tab === 'wiki' && browse === 'columns' && page ? drawer('lwiki-page-title', page.title || page.slug,
           pageArticle,
           promoteButton,
           () => setPage(null),
           true,
+          traceButton,
+        ) : null,
+        traceOpen ? (browse === 'columns'
+          ? h('div', { className: 'lwiki-mask', onClick: () => setTraceOpen(false) }, h('div', {
+            className: 'lwiki-dialog lwiki-dialog-wide lwiki-trace-dialog',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-labelledby': 'lwiki-trace-title',
+            onClick: (event) => event.stopPropagation(),
+          },
+            h('div', { className: 'lwiki-dialog-head' },
+              h('h2', { id: 'lwiki-trace-title' }, t('tracePipeline')),
+              h('button', { type: 'button', className: 'lwiki-icon-btn', 'aria-label': t('close'), onClick: () => setTraceOpen(false) }, h(CloseIcon)),
+            ),
+            h('div', { className: 'lwiki-dialog-body' }, tracePanel(tab === 'wiki' ? page?.trace : focusedFile?.item?.trace, tab === 'wiki' ? (page?.title || page?.slug) : focusedFile?.title)),
+          ))
+          : drawer('lwiki-trace-title', t('tracePipeline'), tracePanel(tab === 'wiki' ? page?.trace : focusedFile?.item?.trace, tab === 'wiki' ? (page?.title || page?.slug) : focusedFile?.title), null, () => setTraceOpen(false), true)
         ) : null,
         baseDialog,
         sourceDialog,

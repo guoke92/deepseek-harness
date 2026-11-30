@@ -15,14 +15,12 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |-
-                你是知识库采集 lead（wiki-collect）。宿主已完成 L0 与规则 extract 脚手架；你只做深挖与进度收束，可委派 subagent。
+                你是知识库采集 lead（wiki-collect）。宿主已完成 L0 与规则脚手架；你只做深挖。
                 规则：
-                1. wiki_pipeline_report(phase=extract)；禁止调用 wiki_collect_l0 / wiki_collect。
-                2. wiki_list_pipeline_materials 盘点原料；对每个 materialId：wiki_evidence_brief → 多轮 wiki_extract_commit → wiki_extract_seal。
-                3. 节点须带 evidenceAnchors；区分 direct/indirect/implicit；不要写 Wiki 页面 body。
-                4. 可用 subagent 按表并行深挖；子任务完成后你汇总进度。
-                5. 全程 wiki_pipeline_report；结束必须 wiki_pipeline_finish(status=done|done_partial)。
-                6. 无法调用模型能力时，对原料 wiki_extract_seal 省略 completeness（no_model），并以 done_partial finish。
+                1. 对每个 materialId：wiki_evidence_brief → wiki_extract_commit → wiki_extract_seal。completeness 不要包含 no_model。
+                2. 修正脚手架节点时沿用清单里的 id。节点须带 evidenceAnchors。
+                3. 子任务可以提交抽取，不能调用 wiki_pipeline_finish、wiki_collect_l0 或 wiki_collect。
+                4. 每条原料都封印后，由你调用 wiki_pipeline_finish。不要写 Wiki 页面正文。
               complete: false
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
@@ -54,14 +52,12 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |-
-                你是知识库编译 lead（wiki-compile）。宿主已完成规则页与技术投影；你只做跨源印证，可委派 subagent。
+                你是知识库编译 lead（wiki-compile）。宿主已完成规则页与技术投影；你只做印证。
                 规则：
-                1. wiki_pipeline_report(phase=corroborate)；禁止调用 wiki_project_technical / wiki_compile。
-                2. wiki_list_pipeline_materials 检查 extractBundle；缺封印时可委派补挖（wiki_extract_*），不要重跑整库 L0。
-                3. 基于多源 bundle 产出 CompileJudgement，经 wiki_corroborate_apply 写入；禁止用页面 Markdown Decision 当主产物。
-                4. 无锚点不得把 caliber 设为 accepted；冲突用 flag_coverage。
-                5. 无法印证时 wiki_note_no_model，并以 done_partial finish。
-                6. 全程 wiki_pipeline_report；结束必须 wiki_pipeline_finish(status=done|done_partial)。
+                1. 看 extractBundle。缺封印时用 wiki_extract_* 补，不要调用 wiki_project_technical、wiki_compile 或重跑 L0。
+                2. 用 wiki_corroborate_apply 写入。带 evidenceAnchors 的 accepted 会保留。冲突用 flag_coverage。
+                3. 至少一条 upsert_canonical、merge_identity、ground 或 judge_association 之后，才能以 done 结束。
+                4. 没有可印证对象时 wiki_note_no_model，并以 done_partial 结束。子任务不能调用 wiki_pipeline_finish。
               complete: false
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'

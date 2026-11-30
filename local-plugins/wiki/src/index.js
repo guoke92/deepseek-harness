@@ -21,5 +21,7 @@ export {
 } from './extract-scaffold.js'
 export {
   PRESET_COLLECT, PRESET_COMPILE, PIPELINE_LEAD_TOOL_ALLOW,
-  buildCollectPrompt, buildCompilePrompt, restrictPipelineLeadTools,
+  buildCollectPrompt, buildCompilePrompt, isActivePipelineLead, isPipelineLeadSession, pipelineLeadStopsOnRequestError,
+  restrictPipelineLeadTools, settleLeadOutcome,
 } from './pipeline-lead.js'
+export { hasModelExtract } from './extract-scaffold.js'
