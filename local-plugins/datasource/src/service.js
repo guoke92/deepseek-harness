@@ -103,6 +103,7 @@ export async function createDatasourceService({ domain, keyPath, fs = { stat, re
     async runReadonly(datasourceId, sql, safety) {
       const conn = datasources.connectionFor(datasourceId)
       if (!conn) throw new Error(`datasource ${datasourceId} not found`)
+      if (conn.type === 'mongodb') throw new Error('MongoDB sources do not run SQL')
       const checked = checkReadonlySql(sql, {
         dialect: conn.type,
         forbiddenTables: safety.forbiddenTables ?? [],

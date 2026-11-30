@@ -4,6 +4,7 @@
  */
 import { createRequire } from 'node:module'
 import { groupCatalog, parseTableRef } from './catalog.js'
+import { countMongo, listMongoCatalog, measureMongo, probeMongo, readMongoMetas, sampleMongo } from './mongo.js'
 import { groupTableMeta } from './table-meta.js'
 
 const require = createRequire(import.meta.url)
@@ -65,13 +66,18 @@ export async function withReadonly(cfg, fn) {
   throw new Error(`unsupported datasource type: ${cfg.type}`)
 }
 
-/** 用只读会话执行一次 `SELECT 1`，确认主机、端口、库名和凭据可用。 */
+/** 用只读会话执行一次 `SELECT 1`，确认主机、端口、库名和凭据可用。MongoDB 改为 ping。 */
 export async function probeConnection(cfg) {
+  if (cfg.type === 'mongodb') {
+    await probeMongo(cfg)
+    return
+  }
   await withReadonly(cfg, (db) => db.query('SELECT 1 AS ok'))
 }
 
 /** 列出可勾选的库/模式和表。PostgreSQL 的其他库只返回名字，展开时再带 database 查询。 */
 export async function listCatalog(cfg, { database } = {}) {
+  if (cfg.type === 'mongodb') return listMongoCatalog(cfg)
   if (cfg.type === 'mysql') {
     const rows = await withReadonly(cfg, (db) => db.query(
       `SELECT table_schema AS schema_name,
@@ -127,6 +133,7 @@ export async function listCatalog(cfg, { database } = {}) {
 
 /** 每表行数（精确 COUNT）。带点的表名按库/模式限定。 */
 export async function readRowCounts(cfg, tables) {
+  if (cfg.type === 'mongodb') return countMongo(cfg, tables)
   const out = {}
   const groups = new Map()
   for (const table of tables) {
@@ -152,6 +159,7 @@ export async function readRowCounts(cfg, tables) {
  * @param {string[]|null} tables
  */
 export async function readTableMetas(cfg, tables = null) {
+  if (cfg.type === 'mongodb') return readMongoMetas(cfg, tables)
   const refs = tables?.length
     ? tables.map((table) => parseTableRef(table, cfg.type, cfg.database))
     : await listBaseRefs(cfg)
@@ -181,6 +189,7 @@ export async function readTableMetas(cfg, tables = null) {
  * @returns {Promise<{rows: object[], sampleMode: string}>}
  */
 export async function sampleTable(cfg, meta, limit = 10000) {
+  if (cfg.type === 'mongodb') return sampleMongo(cfg, meta, limit)
   const cap = Math.min(Math.max(Number(limit) || 10000, 1), SAMPLE_CAP)
   if (!meta.columns?.length) return { rows: [], sampleMode: 'physical-prefix' }
   const ref = locate(cfg, meta.tableKey)
@@ -205,6 +214,7 @@ export async function sampleTable(cfg, meta, limit = 10000) {
  * @returns {Promise<{distinct: number, nonNull: number, hits: number}[]>}
  */
 export async function measureOverlaps(cfg, jobs) {
+  if (cfg.type === 'mongodb') return measureMongo(cfg, jobs)
   const results = jobs.map(() => ({ distinct: 0, nonNull: 0, hits: 0 }))
   const groups = new Map()
   jobs.forEach((job, index) => {

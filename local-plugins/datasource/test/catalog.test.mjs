@@ -30,5 +30,18 @@ test('the connection default database keeps the bare table key', () => {
   assert.equal(parseTableRef('billing.invoices', 'mysql', 'app').key, 'billing.invoices')
   assert.equal(parseTableRef('analytics.public.orders', 'postgresql', 'analytics').key, 'orders')
   assert.equal(parseTableRef('analytics.audit.orders', 'postgresql', 'analytics').key, 'analytics.audit.orders')
+  assert.equal(parseTableRef('gpt_learn.gpt_beelink_skill', 'mysql', 'gpt_learn').key, 'gpt_beelink_skill')
+  assert.equal(parseTableRef('gpt_sys.auth_user', 'mysql', 'gpt_learn').key, 'gpt_sys.auth_user')
+  assert.equal(parseTableRef('app.gpt_beelink_conversation', 'mongodb', 'app').key, 'gpt_beelink_conversation')
   assert.throws(() => parseTableRef('app.bad-name', 'mysql', 'app'), /invalid table ref/)
+})
+
+test('mongodb collections group like a document database', () => {
+  const mongo = groupCatalog([
+    { schema_name: 'app', table_name: 'gpt_beelink_conversation' },
+    { schema_name: 'app', table_name: 'system.indexes' },
+  ], { type: 'mongodb', database: 'app' })
+  assert.deepEqual(mongo.map((group) => group.id), ['app'])
+  assert.equal(mongo[0].kind, 'database')
+  assert.deepEqual(mongo[0].tables.map((table) => table.id), ['app.gpt_beelink_conversation'])
 })

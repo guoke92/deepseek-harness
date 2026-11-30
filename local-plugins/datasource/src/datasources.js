@@ -4,7 +4,13 @@
  */
 import { SCHEMA_VERSION } from '@local/contracts'
 
-const DATASOURCE_TYPES = ['postgresql', 'mysql']
+const DATASOURCE_TYPES = ['postgresql', 'mysql', 'mongodb']
+
+function defaultPort(type) {
+  if (type === 'mysql') return 3306
+  if (type === 'mongodb') return 27017
+  return 5432
+}
 const finish = (errors) => ({ ok: errors.length === 0, errors })
 import { createSerialQueue } from './queue.js'
 
@@ -16,7 +22,7 @@ export function validateDatasourceConfig(input) {
   if (!DATASOURCE_TYPES.includes(input?.type)) e.push(`type must be one of ${DATASOURCE_TYPES.join(', ')}`)
   if (typeof input?.host !== 'string' || input.host.trim() === '') e.push('host is required')
   if (typeof input?.database !== 'string' || input.database.trim() === '') e.push('database is required')
-  const port = input?.port ?? (input?.type === 'mysql' ? 3306 : 5432)
+  const port = input?.port ?? defaultPort(input?.type)
   if (!Number.isInteger(port) || port <= 0 || port > 65535) e.push('port must be 1..65535')
   if (input?.username !== undefined && typeof input.username !== 'string') e.push('username must be a string')
   if (input?.password !== undefined && typeof input.password !== 'string') e.push('password must be a string')
@@ -44,7 +50,7 @@ export function probeConfig(body, storedPassword) {
   const cfg = {
     type: body?.type,
     host: typeof body?.host === 'string' ? body.host.trim() : '',
-    port: Number(body?.port ?? (body?.type === 'mysql' ? 3306 : 5432)),
+    port: Number(body?.port ?? defaultPort(body?.type)),
     database: typeof body?.database === 'string' ? body.database.trim() : '',
     username: typeof body?.username === 'string' ? body.username : '',
     password,
@@ -80,6 +86,8 @@ export function createDatasourceRegistry({ table, sealer, now = () => new Date()
     password: row.passwordSealed ? MASK : '',
     scope: row.scope ?? {},
     connection: row.connection ?? { status: 'unknown', checkedAt: null, error: null },
+    ...(row.ownerBaseId ? { ownerBaseId: row.ownerBaseId } : {}),
+    ...(row.clonedFrom ? { clonedFrom: row.clonedFrom } : {}),
     schemaVersion: SCHEMA_VERSION,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -127,7 +135,7 @@ export function createDatasourceRegistry({ table, sealer, now = () => new Date()
           name: input.name.trim(),
           type: input.type,
           host: input.host.trim(),
-          port: input.port ?? (input.type === 'mysql' ? 3306 : 5432),
+          port: input.port ?? defaultPort(input.type),
           database: input.database.trim(),
           username: input.username ?? '',
           passwordSealed: input.password ? sealer.seal(input.password) : null,
@@ -136,6 +144,34 @@ export function createDatasourceRegistry({ table, sealer, now = () => new Date()
           updatedAt: at,
         }
         await table.put(id, row)
+        return asView(row)
+      })
+    },
+    /**
+     * 复制一条连接给指定知识库。密码仍是原密文，不经过明文。
+     * @param {number|string} id
+     * @param {{ownerBaseId: string, name?: string}} opts
+     */
+    clone(id, opts) {
+      const ownerBaseId = opts?.ownerBaseId
+      if (typeof ownerBaseId !== 'string' || ownerBaseId.trim() === '') {
+        return Promise.reject(new Error('ownerBaseId is required'))
+      }
+      return queue.run(async () => {
+        const cur = table.get(id)
+        if (!cur) throw new Error(`datasource ${id} not found`)
+        const next = nextId()
+        const at = now()
+        const row = {
+          ...cur,
+          id: next,
+          name: typeof opts.name === 'string' && opts.name.trim() !== '' ? opts.name.trim() : cur.name,
+          ownerBaseId: ownerBaseId.trim(),
+          clonedFrom: cur.clonedFrom ?? cur.id,
+          createdAt: at,
+          updatedAt: at,
+        }
+        await table.put(next, row)
         return asView(row)
       })
     },

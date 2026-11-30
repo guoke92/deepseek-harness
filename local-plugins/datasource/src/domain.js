@@ -9,7 +9,7 @@ const isoString = z.string().min(1)
 export const datasourceRecord = z.object({
   id: z.number().int().positive(),
   name: z.string().min(1),
-  type: z.enum(['postgresql', 'mysql']),
+  type: z.enum(['postgresql', 'mysql', 'mongodb']),
   host: z.string().min(1),
   port: z.number().int().positive(),
   database: z.string().min(1),
@@ -24,6 +24,10 @@ export const datasourceRecord = z.object({
     checkedAt: isoString.nullable(),
     error: z.string().nullable(),
   }).optional(),
+  /** 这份连接属于哪个知识库。没有该字段的是可再次绑定的模板。 */
+  ownerBaseId: z.string().min(1).optional(),
+  /** 模板数据源 id。副本改范围或删库不影响模板和其他知识库。 */
+  clonedFrom: z.number().int().positive().optional(),
   createdAt: isoString,
   updatedAt: isoString,
 })

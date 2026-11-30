@@ -39,6 +39,12 @@ export function apply(ctx, config = {}) {
       return view ? service.withConnection(view) : null
     },
     add: async (input) => (await ready).datasources.add(input),
+    /**
+     * 为知识库复制一条独立连接。改副本的范围或删除副本不影响模板和其他知识库。
+     * @param {number|string} id
+     * @param {{ownerBaseId: string, name?: string}} opts
+     */
+    clone: async (id, opts) => (await ready).datasources.clone(id, opts),
     update: async (id, patch) => (await ready).datasources.update(id, patch),
     remove: async (id) => (await ready).datasources.remove(id),
     progress: async (id) => (await ready).progress(id),
@@ -118,12 +124,12 @@ export function apply(ctx, config = {}) {
   })
   tool({
     name: 'datasource_add',
-    description: '新增 PostgreSQL 或 MySQL 数据源。凭据加密保存。建议使用只读账号。',
+    description: '新增 PostgreSQL、MySQL 或 MongoDB 数据源。凭据加密保存。建议使用只读账号。',
     properties: {
       name: { type: 'string', description: '显示名' },
-      type: { type: 'string', description: 'postgresql 或 mysql' },
+      type: { type: 'string', description: 'postgresql、mysql 或 mongodb' },
       host: { type: 'string', description: '主机' },
-      port: { type: 'number', description: '端口，缺省 5432 或 3306' },
+      port: { type: 'number', description: '端口，缺省 5432、3306 或 27017' },
       database: { type: 'string', description: '库名' },
       username: { type: 'string', description: '用户名' },
       password: { type: 'string', description: '密码（加密存储，不回显）' },

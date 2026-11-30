@@ -9,14 +9,14 @@ const PG_SKIP = new Set(['pg_catalog', 'information_schema', 'pg_toast'])
 
 /**
  * @param {string} ref
- * @param {'postgresql'|'mysql'} type
+ * @param {'postgresql'|'mysql'|'mongodb'} type
  * @param {string} fallbackDatabase
  * @returns {{database: string, schema: string, table: string, key: string}}
  */
 export function parseTableRef(ref, type, fallbackDatabase) {
   const parts = String(ref).split('.')
   if (parts.length === 0 || parts.some((part) => !IDENT.test(part))) throw new Error(`invalid table ref: ${ref}`)
-  if (type === 'mysql') {
+  if (type === 'mysql' || type === 'mongodb') {
     if (parts.length > 2) throw new Error(`invalid table ref: ${ref}`)
     const database = parts.length === 2 ? parts[0] : fallbackDatabase
     const table = parts[parts.length - 1]
@@ -36,27 +36,28 @@ export function parseTableRef(ref, type, fallbackDatabase) {
  * @returns {{id: string, label: string, kind: string, description: string, tables: {id: string, label: string, description: string}[]}[]}
  */
 export function groupCatalog(rows, { type, database, databaseComment = '' }) {
-  const skip = type === 'mysql' ? MYSQL_SKIP : PG_SKIP
+  const document = type === 'mysql' || type === 'mongodb'
+  const skip = type === 'mysql' ? MYSQL_SKIP : type === 'mongodb' ? new Set() : PG_SKIP
   const groups = new Map()
   for (const row of rows) {
     const schema = row.schema_name
     const table = row.table_name
     if (typeof schema !== 'string' || typeof table !== 'string' || skip.has(schema)) continue
     if (!IDENT.test(schema) || !IDENT.test(table) || !IDENT.test(database)) continue
-    const groupId = type === 'mysql' ? schema : `${database}.${schema}`
+    const groupId = document ? schema : `${database}.${schema}`
     if (!groups.has(groupId)) {
       const schemaComment = typeof row.schema_comment === 'string' ? row.schema_comment.trim() : ''
       groups.set(groupId, {
         id: groupId,
-        label: type === 'mysql' ? schema : `${database} / ${schema}`,
-        kind: type === 'mysql' ? 'database' : 'schema',
-        description: type === 'mysql'
+        label: document ? schema : `${database} / ${schema}`,
+        kind: document ? 'database' : 'schema',
+        description: document
           ? (schema === database ? String(databaseComment || '').trim() : schemaComment)
           : String(databaseComment || schemaComment || '').trim(),
         tables: [],
       })
     }
-    const id = type === 'mysql' ? `${schema}.${table}` : `${database}.${schema}.${table}`
+    const id = document ? `${schema}.${table}` : `${database}.${schema}.${table}`
     const description = typeof row.table_comment === 'string' ? row.table_comment.trim() : ''
     groups.get(groupId).tables.push({ id, label: table, description })
   }
