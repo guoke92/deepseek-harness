@@ -1569,13 +1569,10 @@ describe('DeepSeekAdapter against a mock server', () => {
     // Port 1 is reserved/unbound, so the service normalizes the fetch failure.
     const ctx = await harness('http://127.0.0.1:1')
     const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
-    expect(result.finish).toMatchObject({
-      kind: 'error',
-      failure: {
-        code: 'TRANSPORT',
-        message: 'DeepSeek Messages transport failed',
-      },
-    })
+    expect(result.finish.kind).toBe('error')
+    if (result.finish.kind !== 'error') throw new Error('expected an error finish')
+    expect(result.finish.failure.code).toBe('TRANSPORT')
+    expect(result.finish.failure.message).toMatch(/^DeepSeek Messages transport failed: /)
   })
 
   it('classifies an aborted request as an aborted finish', async () => {
@@ -1615,7 +1612,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     expect(result.finish.kind).toBe('error')
     if (result.finish.kind !== 'error') throw new Error('expected an error finish')
     expect(result.finish.failure.code).toBe('TRANSPORT')
-    expect(result.finish.failure.message).toBe('DeepSeek Messages transport failed')
+    expect(result.finish.failure.message).toMatch(/^DeepSeek Messages transport failed: /)
   })
 
   it('aborts mid-stream via the request signal', async () => {
@@ -1672,7 +1669,7 @@ describe('DeepSeekAdapter against a mock server', () => {
         for await (const _chunk of adapter.stream({ provider: 'deepseek-official', model: 'm', messages: [] })) { /* drain */ }
       }
       await expect(drain()).rejects.toMatchObject({
-        message: 'DeepSeek Messages transport failed',
+        message: 'DeepSeek Messages transport failed: offline',
         code: 'TRANSPORT',
         cause: 'offline',
       })
