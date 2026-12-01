@@ -42,23 +42,39 @@ export async function projectMaterial(tables, material, ctx) {
     await tables.canonical.put(object.id, object)
   }
 
-  await replaceObjectHits(tables, knowledgeBaseId, material.id, hits)
+  const previousHitIds = material?.artifacts?.projection?.hitIds ?? []
+  await replaceObjectHits(tables, knowledgeBaseId, material.id, hits, previousHitIds)
   for (const proposal of projection.proposals ?? []) {
     if (!tables.proposals?.get(proposal.id)) tables.proposals?.add(proposal)
   }
   await mergeCoverage(tables, knowledgeBaseId, coverageItems, material.id)
   return {
     projected: true,
+    hitIds: hits.map((hit) => hit.id),
     hits: hits.length,
     objects: objects.length,
     okWithoutDecisions: Boolean(projection.okWithoutDecisions),
   }
 }
 
-async function replaceObjectHits(tables, knowledgeBaseId, materialId, hits) {
+/**
+ * 按 objectId 对账本次投影的命中。
+ *
+ * 只删「来源是本原料、且本次投影没有再产出」的那些，印证写入的命中（`ground` 等）留在库里。
+ * @param {object} tables
+ * @param {string} knowledgeBaseId
+ * @param {string} materialId
+ * @param {object[]} hits
+ */
+async function replaceObjectHits(tables, knowledgeBaseId, materialId, hits, previousHitIds = []) {
+  // 只回收上一代投影自己产出的命中；印证写入（ground 等）不归本次投影管。
+  const produced = new Set(hits.map((hit) => hit.id))
+  const previous = new Set(previousHitIds ?? [])
   for (const [key, row] of tables.retrieval.entries()) {
     if (row.knowledgeBaseId !== knowledgeBaseId) continue
-    if ((row.evidenceIds ?? []).includes(materialId)) await tables.retrieval.delete(key)
+    if (!previous.has(row.id)) continue
+    if (produced.has(row.id)) continue
+    await tables.retrieval.delete(key)
   }
   for (const hit of hits) {
     const checked = validateRetrievalHit(hit)

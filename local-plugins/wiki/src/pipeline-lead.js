@@ -14,7 +14,7 @@ export const PRESET_COMPILE = 'wiki-compile'
 export const PIPELINE_LEAD_TOOL_ALLOW = Object.freeze([
   'wiki_pipeline_report', 'wiki_pipeline_finish',
   'wiki_list_pipeline_materials', 'wiki_get_material',
-  'wiki_evidence_brief', 'wiki_extract_commit', 'wiki_extract_seal',
+  'wiki_evidence_brief', 'wiki_extract_commit', 'wiki_extract_seal', 'wiki_extract_unseal',
   'wiki_corroborate_apply', 'wiki_note_no_model', 'wiki_coverage',
   'wiki_list_materials', 'wiki_outline', 'wiki_search',
 ])

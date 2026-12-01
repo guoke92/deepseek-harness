@@ -6,11 +6,11 @@
 import { collectTables, createWikiService } from './service.js'
 import { attachDatasourceCopies, datasourceCopyForBase, dropOrphanDatasourceCopies, isolateKnowledgeDatasources, resolveBoundDatasourceId } from './isolate-datasources.js'
 import { wikiDomainSpec } from './domain.js'
-import { defaultPolicy, validateDecision } from '@local/contracts'
+import { defaultPolicy, extractLinkJsonSchema, extractNodeJsonSchema, validateDecision } from '@local/contracts'
 import { dispatchWiki } from './panel.js'
+import { resolveConfig } from './config.js'
 import { createTaskRunner } from './tasks.js'
 import { codeMaterial, docMaterial } from './ingest.js'
-import { hasModelExtract } from './extract-scaffold.js'
 import {
   PRESET_COLLECT, PRESET_COMPILE, buildCollectPrompt, buildCompilePrompt,
   buildDegradedResult, currentPipelineBinding, isActivePipelineLead, pipelineLeadStopsOnRequestError, runPipelineLead,
@@ -43,12 +43,16 @@ async function noteCollectOutcome(service, knowledgeBaseId, datasourceId, settle
   })
 }
 
-/** @param {object} ctx Cordis 上下文 */
-export function apply(ctx) {
+/**
+ * @param {object} ctx Cordis 上下文
+ * @param {{autoPublishThreshold?: number, draftThreshold?: number}} [config] 见 `resolveConfig`
+ */
+export function apply(ctx, config = {}) {
+  const thresholds = resolveConfig(config)
   const ready = (async () => {
     const domain = await ctx.storageDomain.open(wikiDomainSpec)
     ctx.effect(() => () => domain.close(), 'wiki.domainClose')
-    const service = createWikiService({ domain })
+    const service = createWikiService({ domain, thresholds })
     await service.materials.reconcile()
     await service.reconcileOrphans()
     try {
@@ -248,6 +252,9 @@ export function apply(ctx) {
           },
         })
         const materialIds = Array.isArray(l0.ids) ? l0.ids : []
+        // 完成判定只看这一批；写盘基线在此取，判据读差值。
+        task.materialIds = materialIds
+        task.writeMark = service.writeMark()
         task.phase = 'extract'
         task.message = 'rule extract scaffold'
         const scaffold = await service.scaffoldExtract(materialIds)
@@ -265,7 +272,13 @@ export function apply(ctx) {
             }),
           })
           const rows = service.listMaterials(base.id).filter((item) => materialIds.includes(item.id))
-          const settled = settleLeadOutcome('collect', lead, { ...l0, scaffold }, hasModelExtract(rows))
+          // 采集是否成功只由 settleTask 裁定：本批每条都已封印、抽取与输入一致、结论完整。
+          // `hasModelExtract` 是另一个口径，两处并列会让同一轮出现两种结论。
+          const settlement = await service.settleTask({ ...task, knowledgeBaseId: base.id, materials: rows })
+          const settled = {
+            ...settleLeadOutcome('collect', lead, { ...l0, scaffold }, settlement.ok),
+            settlement: { ok: settlement.ok, reasons: settlement.reasons },
+          }
           await service.recordCollectTrace(materialIds, settled, { ...traceWindow, finishedAt: new Date().toISOString() })
           await noteCollectOutcome(service, base.id, id, settled)
           return settled
@@ -288,12 +301,15 @@ export function apply(ctx) {
       return tasks.start('compile', async (task) => {
         const service = await ready
         const base = service.resolveBase(knowledgeBaseId)
+        task.writeMark = service.writeMark()
         task.phase = 'project'
         task.message = 'technical projection'
         const projected = await service.projectTechnical({
           knowledgeBaseId: base.id,
           signal: task.controller.signal,
         })
+        // 本轮要判定的就是这次实际投影过的原料。
+        task.materialIds = (projected.outcomes ?? []).map((item) => item.materialId)
         const traceWindow = { startedAt: new Date().toISOString() }
         try {
           const lead = await runPipelineLead(ctx, {
@@ -304,7 +320,11 @@ export function apply(ctx) {
             prompt: buildCompilePrompt({ knowledgeBaseId: base.id }),
           })
           const corroborated = Number(lead.appliedJudgements) > 0
-          const settled = settleLeadOutcome('compile', lead, projected, lead.status === 'done' && corroborated)
+          const settlement = await service.settleTask({ ...task, knowledgeBaseId: base.id })
+          const settled = {
+            ...settleLeadOutcome('compile', lead, projected, lead.status === 'done' && corroborated && settlement.ok),
+            settlement: { ok: settlement.ok, reasons: settlement.reasons },
+          }
           await service.noteCompileLead(base.id, projected, settled, { ...traceWindow, finishedAt: new Date().toISOString() })
           return settled
         } catch (err) {
@@ -391,7 +411,11 @@ export function apply(ctx) {
       try {
         return JSON.stringify(await def.run(await ready, args ?? {}, exec), null, 2)
       } catch (err) {
-        return JSON.stringify({ error: String(err?.message ?? err) })
+        // 拒绝要能被模型读懂：带出每条不合规的具体原因，而不是只有一句话。
+        return JSON.stringify({
+          error: String(err?.message ?? err),
+          ...(Array.isArray(err?.rejected) ? { rejected: err.rejected } : {}),
+        })
       }
     },
   })
@@ -431,10 +455,17 @@ export function apply(ctx) {
       reason: { type: 'string' },
     },
     required: ['status'],
-    run: async (_svc, args, exec) => {
+    run: async (svc, args, exec) => {
       const binding = currentPipelineBinding()
       if (!binding) return { ok: false, reason: 'no active pipeline task' }
       if (!isActivePipelineLead(exec?.agent)) return { ok: false, reason: 'not the pipeline lead' }
+      // 声称 done 与本批实际终态不符时拒绝，任务保持未完成。
+      if (args.status === 'done' && typeof svc.settleTask === 'function') {
+        const settlement = await svc.settleTask(binding.task)
+        if (!settlement.ok) {
+          return { ok: false, status: 'rejected', reasons: settlement.reasons, detail: settlement.detail }
+        }
+      }
       const payload = {
         ok: true,
         status: args.status === 'done' ? 'done' : 'done_partial',
@@ -506,8 +537,8 @@ export function apply(ctx) {
     description: '提交深挖增量节点/链接（契约校验）。可附 triage、completeness、roundIndex。',
     properties: {
       materialId: { type: 'string' },
-      nodes: { type: 'array', items: { type: 'object' } },
-      links: { type: 'array', items: { type: 'object' } },
+      nodes: extractNodeJsonSchema(),
+      links: extractLinkJsonSchema(),
       triage: { type: 'object' },
       completeness: { type: 'object' },
       roundIndex: { type: 'number' },
@@ -520,6 +551,13 @@ export function apply(ctx) {
       completeness: args.completeness,
       roundIndex: args.roundIndex,
     }),
+  })
+  tool({
+    name: 'wiki_extract_unseal',
+    description: '解除 extractBundle 封印，供继续提交深挖增量。已封印的包不能直接再提交。',
+    properties: { materialId: { type: 'string' } },
+    required: ['materialId'],
+    run: (svc, args) => svc.unsealExtract(args.materialId),
   })
   tool({
     name: 'wiki_extract_seal',

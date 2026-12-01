@@ -17,7 +17,9 @@ Domain Pack 勾选把行业先验做成配置壳；采集只写固定库表事�
 3. **面板编译**先由宿主跑 `wiki_project_technical`，再启动 `wiki-compile`。Lead 经 `wiki_corroborate_apply` 写入 `CompileJudgement`（不是页面 Decision）。Lead 失败时保留技术投影。
 4. 宿主自建 `wikiModelComplete` 多轮环不再是产品主路径。无 agents 时面板保留确定性段并以 `done_partial` 结束。
 
-完整性与停条件仍落在工具契约与 lead 提示中；不以模型 Markdown 页当知识本体。
+完整性与停条件仍落在工具契约与 lead 提示中，并由宿主的 `settleRound` 裁定完成；不以模型 Markdown 页当知识本体。
+
+派生如何判断自己仍然新鲜、派生行允许指向什么，由[知识派生指纹与对象身份](2026-12-01-knowledge-derivation-fingerprints-and-identity.zh.md)拥有。该决策扩展本流水线；两段及其 preset 在本篇不变。
 
 本决策取代 [2026-11-09-knowledge-coarse-fine-compile](../../rejected/architecture/2026-11-09-knowledge-coarse-fine-compile.zh.md) 中以 Pack 为业务层的路线（已因该理由拒绝）。
 

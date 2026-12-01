@@ -17,7 +17,9 @@ Ship a two-stage pipeline without Domain Packs, orchestrated by peer lead agent 
 3. **Panel compile** runs `wiki_project_technical` on the host, then starts preset `wiki-compile`. The lead writes `CompileJudgement` through `wiki_corroborate_apply` (not page `Decision` bodies). If the lead fails, the host keeps the projection.
 4. Host mini-loops (`wikiModelComplete` round scripts) are not the product path. Without agents, the panel keeps the deterministic segment and finishes `done_partial`.
 
-WeKnora’s staged completeness idea remains in tool contracts and lead prompts; model-authored Markdown wiki pages are not the knowledge store.
+WeKnora’s staged completeness idea remains in tool contracts and lead prompts, and the host now decides completion through `settleRound`; model-authored Markdown wiki pages are not the knowledge store.
+
+How a derivation decides it is still current, and what a derived row is allowed to point at, are owned by [knowledge derivation fingerprints and object identity](2026-12-01-knowledge-derivation-fingerprints-and-identity.md). That note extends this pipeline; the two stages and their presets are unchanged here.
 
 This supersedes the Pack-centric proposal in [2026-11-09-knowledge-coarse-fine-compile](../../rejected/architecture/2026-11-09-knowledge-coarse-fine-compile.md) (rejected for Pack-as-business-layer).
 

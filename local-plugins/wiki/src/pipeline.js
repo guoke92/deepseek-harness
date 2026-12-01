@@ -57,7 +57,13 @@ export async function runDecisionBatch(materials, deps) {
       continue
     }
     const decisionId = `dec_${material.id}`
-    const applied = decisions.map((d) => applyDecision({ ...d, evidenceRefs: d.evidenceRefs?.length ? d.evidenceRefs : [material.id] }, { ...deps.env, decisionId, source: 'pipeline' }))
+    const applied = []
+    for (const decision of decisions) {
+      applied.push(await applyDecision(
+        { ...decision, evidenceRefs: decision.evidenceRefs?.length ? decision.evidenceRefs : [material.id] },
+        { ...deps.env, decisionId, source: 'pipeline' },
+      ))
+    }
     await deps.materials.transition(material.id, 'decided', { decisionId })
     decided++
     outcomes.push({ materialId: material.id, outcome: 'decided', applied })

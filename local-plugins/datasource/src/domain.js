@@ -2,6 +2,7 @@
  * datasource 的 storage domain：数据源（凭据为密文）与采集进度。原料不在这里。
  */
 import { z } from 'zod'
+import { DATASOURCE_TYPES } from '@local/contracts'
 
 const domainTable = (schema) => ({ valueSchema: schema })
 const isoString = z.string().min(1)
@@ -9,7 +10,7 @@ const isoString = z.string().min(1)
 export const datasourceRecord = z.object({
   id: z.number().int().positive(),
   name: z.string().min(1),
-  type: z.enum(['postgresql', 'mysql', 'mongodb']),
+  type: z.enum(DATASOURCE_TYPES),
   host: z.string().min(1),
   port: z.number().int().positive(),
   database: z.string().min(1),

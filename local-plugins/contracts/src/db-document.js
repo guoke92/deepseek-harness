@@ -331,7 +331,8 @@ function factDecision(slug, pageType, body, materialId, exists, rationale) {
   }
 }
 
-function pageSlugs(evidence) {
+/** 由证据算出这一批页面 slug。写入方按同一份计算解析 subjectId，不靠字符串反推。 */
+export function pageSlugs(evidence) {
   const used = new Set()
   const entity = take(fitSlug('entity', [dbSlugPart(evidence.table)]), used)
   const dictionaries = new Map()

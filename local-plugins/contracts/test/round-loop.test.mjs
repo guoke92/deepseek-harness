@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   decideRoundStop, validateCompletenessVerdict, validateExtractBundle, validateCompileJudgement,
-  mergeExtractDelta, countExtractAdditions, businessCandidateKey, groundingId,
+  mergeExtractDelta, countExtractAdditions, businessCandidateKey, groundingId, validateEvidenceAnchor,
 } from '../src/index.js'
 
 test('decideRoundStop completes on model complete without error gaps', () => {
@@ -56,10 +56,11 @@ test('decideRoundStop treats abstain as complete', () => {
 })
 
 test('extract bundle merge and addition counts', () => {
-  const base = { schemaVersion: 1, nodes: [{ id: 'a', kind: 'concept', title: 'A', support: 'direct', confidence: 0.5, evidenceAnchors: [{ ref: 't' }] }], links: [] }
+  const anchor = { materialId: 'raw_abc123', ref: 't' }
+  const base = { schemaVersion: 1, nodes: [{ id: 'a', kind: 'concept', title: 'A', support: 'direct', confidence: 0.5, evidenceAnchors: [anchor] }], links: [] }
   const next = mergeExtractDelta(base, {
-    nodes: [{ id: 'b', kind: 'concept', title: 'B', support: 'indirect', confidence: 0.6, evidenceAnchors: [{ ref: 't' }] }],
-    links: [{ id: 'l1', fromRef: 'a', toRef: 'b', predicate: 'related', support: 'indirect', confidence: 0.5, evidenceAnchors: [{ ref: 't' }] }],
+    nodes: [{ id: 'b', kind: 'concept', title: 'B', support: 'indirect', confidence: 0.6, evidenceAnchors: [anchor] }],
+    links: [{ id: 'l1', fromRef: 'a', toRef: 'b', predicate: 'related', support: 'indirect', confidence: 0.5, evidenceAnchors: [anchor] }],
   })
   assert.equal(next.nodes.length, 2)
   assert.equal(countExtractAdditions(base, next).total, 2)
@@ -89,4 +90,13 @@ test('compile judgement rejects page body and accepts ground', () => {
 test('completeness verdict validation', () => {
   assert.equal(validateCompletenessVerdict({ complete: true, score: 1, gaps: [] }).ok, true)
   assert.equal(validateCompletenessVerdict({ complete: true, score: 2, gaps: [] }).ok, false)
+})
+
+test('an evidence anchor needs an assertionKey or a materialId plus ref', () => {
+  assert.equal(validateEvidenceAnchor({ assertionKey: 'col:x' }).ok, true)
+  assert.equal(validateEvidenceAnchor({ materialId: 'raw_a', ref: 'x' }).ok, true)
+  // 单独一个 ref 无法解析，只会变成悬空证据
+  assert.equal(validateEvidenceAnchor({ ref: 'x' }).ok, false)
+  assert.equal(validateEvidenceAnchor({ materialId: 'raw_a' }).ok, false)
+  assert.equal(validateEvidenceAnchor({ ref: 'unknown' }).ok, false)
 })

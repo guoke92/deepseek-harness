@@ -24,4 +24,3 @@ export {
   buildCollectPrompt, buildCompilePrompt, isActivePipelineLead, isPipelineLeadSession, pipelineLeadStopsOnRequestError,
   restrictPipelineLeadTools, settleLeadOutcome,
 } from './pipeline-lead.js'
-export { hasModelExtract } from './extract-scaffold.js'

@@ -28,6 +28,7 @@ export function projectDbMaterial(material, ctx) {
     title: table,
     comment: assertions.find((item) => item.kind === 'table')?.payload?.comment ?? null,
     evidenceIds: [evidenceId],
+    caliber: 'observed',
   }]
   const hits = [{
     id: `hit:${tableId}`,
@@ -66,6 +67,7 @@ export function projectDbMaterial(material, ctx) {
       dictionary: Boolean(profile?.dictionary),
       domain: profile?.domain ?? null,
       evidenceIds: [evidenceId],
+      caliber: 'observed',
     })
     hits.push({
       id: `hit:${columnId}`,
@@ -86,6 +88,16 @@ export function projectDbMaterial(material, ctx) {
         const text = String(item.value ?? '').trim()
         if (!text) continue
         const valueId = `tech_val:${knowledgeBaseId}:${table}.${name}:${text}`
+        objects.push({
+          id: valueId,
+          kind: 'enum_member',
+          knowledgeBaseId,
+          identity: { table, column: name, value: text },
+          title: text,
+          value: text,
+          evidenceIds: [evidenceId],
+          caliber: 'observed',
+        })
         hits.push({
           id: `hit:${valueId}`,
           facet: 'value',
@@ -138,17 +150,28 @@ export function projectDbMaterial(material, ctx) {
     })
   }
 
-  // 列注释说法只进检索分面，不自动升格为业务 Concept（由深挖/印证授身份）
+  // 列注释说法是独立的术语对象：先 proposed，等深挖/印证授身份，不自动升格为业务 Concept。
+  // 它自己就是命中指向的对象，不能借指向列来省略这一步（那会让命中口径与对象口径矛盾）。
   for (const term of assertions.filter((item) => item.kind === 'termHint')) {
     const { term: label, column } = term.payload
     const text = String(label ?? '').trim()
     if (!text) continue
     const columnId = `tech_col:${knowledgeBaseId}:${table}.${column}`
+    const termId = `biz_trm:${knowledgeBaseId}:${table}.${column}:${dbSlugPart(text)}`
+    objects.push({
+      id: termId,
+      kind: 'term',
+      knowledgeBaseId,
+      title: text,
+      identity: { table, column, term: text },
+      evidenceIds: [evidenceId],
+      caliber: 'proposed',
+    })
     hits.push({
       id: `hit:term:${knowledgeBaseId}:${table}.${column}:${dbSlugPart(text)}`,
       facet: 'biz_label',
-      objectKind: 'column',
-      objectId: columnId,
+      objectKind: 'term',
+      objectId: termId,
       score: 0,
       display: text,
       aliases: [column, `${table}.${column}`],

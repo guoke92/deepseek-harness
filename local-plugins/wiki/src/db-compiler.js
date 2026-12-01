@@ -1,6 +1,5 @@
 /**
  * 数据库原料的编译器。页面来自 db.table 证据，不调用模型。
- * 观测-only 刷新时返回空决策，由投影重建检索视图。
  */
 import { compileDbDocument } from '@local/contracts'
 import { registerCompiler } from './compilers.js'
@@ -10,9 +9,7 @@ registerCompiler('db', {
     return material?.evidence?.kind === 'db.table'
   },
   compile(material, ctx) {
-    if (material.refreshKind === 'profile') {
-      return { decisions: [], okWithoutDecisions: true }
-    }
+    // 画像变化（行数、空值率、基数）会改变正文，所以一律走文档编译发 update。
     return compileDbDocument(material, ctx)
   },
 })

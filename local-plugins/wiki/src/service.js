@@ -14,8 +14,12 @@ import {
   applyJudgements, commitExtractDelta, noteNoModelCoverage,
   projectTechnical as runProjectTechnical, sealExtractBundle, sealNoModelExtract,
 } from './pipeline-ops.js'
-import { buildScaffoldedExtractBundle } from './extract-scaffold.js'
+import { buildScaffoldedExtractBundle, extractBundleMatchesEvidence } from './extract-scaffold.js'
+import { extractArtifactsOf, lintCaliber, lintFingerprints, lintIdentity, stampLegacyExtract } from './invariants.js'
 import { mergeSpans, recordedMaterialSpans, recordedPageSpans } from './trace.js'
+import { pageSlugs, retrievalCaliber } from '@local/contracts'
+import { settleRound } from './settle.js'
+import { putCoverageGap } from './corroborate-rounds.js'
 import './db-compiler.js'
 import './deposit-compiler.js'
 import './code-compiler.js'
@@ -117,17 +121,16 @@ async function syncAssociationCaliber(tables, objectId, knowledgeBaseId, status)
       }
       if (next.reviewStatus) delete next.reviewStatus
     } else {
+      // 拒绝要降级口径，否则检索仍会返回这条关系。
+      next.caliber = 'hypothesized'
       next.reviewStatus = 'rejected'
     }
     await tables.canonical.put(objectId, next)
   }
-  const hitId = `hit:${objectId}`
-  const hit = tables.retrieval.get(hitId)
-  if (hit && hit.knowledgeBaseId === knowledgeBaseId) {
-    await tables.retrieval.put(hitId, {
-      ...hit,
-      caliber: status === 'accepted' ? 'accepted' : hit.caliber,
-    })
+  const folded = status === 'accepted' ? 'accepted' : retrievalCaliber('hypothesized')
+  for (const [key, hit] of tables.retrieval.entries()) {
+    if (hit.objectId !== objectId || hit.knowledgeBaseId !== knowledgeBaseId) continue
+    await tables.retrieval.put(key, { ...hit, caliber: folded })
   }
 }
 
@@ -146,15 +149,38 @@ function materialAdapter(table) {
 }
 
 /**
- * @param {{domain: object, now?: () => string}} deps
+ * 记录真实落地的写入次数。完成判定要的是「这一轮有没有写进去」，
+ * 不是调用方自报的次数。
+ * @param {object} table
+ * @returns {object} 同一个表接口，另带 `writes()` 读数与 `resetWrites()`
  */
-export function createWikiService({ domain, now = () => new Date().toISOString() }) {
+function countingTable(table) {
+  let written = 0
+  return {
+    ...table,
+    put: async (key, value) => {
+      await table.put(key, value)
+      written++
+    },
+    delete: async (key) => {
+      await table.delete(key)
+      written++
+    },
+    writes: () => written,
+    resetWrites: () => { written = 0 },
+  }
+}
+
+/**
+ * @param {{domain: object, now?: () => string, thresholds?: {autoPublishThreshold: number, draftThreshold: number}}} deps
+ */
+export function createWikiService({ domain, now = () => new Date().toISOString(), thresholds }) {
   const queue = createSerialQueue()
   const materials = createMaterialStore({ table: materialAdapter(domain.table('materials')), now })
   const basesTable = tableAdapter(domain.table('bases'))
-  const pagesTable = tableAdapter(domain.table('pages'))
-  const proposalsTable = tableAdapter(domain.table('proposals'))
-  const revisionsTable = tableAdapter(domain.table('revisions'))
+  const pagesTable = countingTable(tableAdapter(domain.table('pages')))
+  const proposalsTable = countingTable(tableAdapter(domain.table('proposals')))
+  const revisionsTable = countingTable(tableAdapter(domain.table('revisions')))
   const logTable = tableAdapter(domain.table('log'))
   const store = createWikiStore({
     pages: pagesTable,
@@ -163,23 +189,126 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
     logTable,
     now,
   })
-  const canonical = tableAdapter(domain.table('canonical'))
-  const retrieval = tableAdapter(domain.table('retrieval'))
-  const coverage = tableAdapter(domain.table('coverage'))
+  const canonical = countingTable(tableAdapter(domain.table('canonical')))
+  const retrieval = countingTable(tableAdapter(domain.table('retrieval')))
+  const coverage = countingTable(tableAdapter(domain.table('coverage')))
   const projectTables = { canonical, retrieval, coverage, proposals: store.proposals }
-  const env = { pages: store.pages, proposals: store.proposals, revisions: store.revisions, log: store.log, now }
+  const env = {
+    ...(thresholds ? { thresholds } : {}),
+    pages: store.pages,
+    proposals: store.proposals,
+    revisions: store.revisions,
+    log: store.log,
+    now,
+    resolveSubject,
+    linkSubject,
+  }
 
   /**
    * 合并页面加工 span。调用方已在 service 队列内，这里不再入队。
    * @param {string} slug
    * @param {string} knowledgeBaseId
    * @param {object[]} spans
+   * @returns {Promise<object|null>}
    */
-  function writePageTrace(slug, knowledgeBaseId, spans) {
+  async function writePageTrace(slug, knowledgeBaseId, spans) {
     const page = store.pages.get(slug, knowledgeBaseId)
     if (!page || !spans?.length) return null
-    store.pages.put(slug, { ...page, processingTrace: mergeSpans(page.processingTrace, spans) })
+    await store.pages.put(slug, { ...page, processingTrace: mergeSpans(page.processingTrace, spans) })
     return store.pages.get(slug, knowledgeBaseId)
+  }
+  /**
+   * 把当前抽取的指纹与产物哈希写到原料上。抽取一落地就调用。
+   * @param {string} materialId
+   * @returns {Promise<object|null>}
+   */
+  async function stampExtractArtifacts(materialId) {
+    const material = materials.get(materialId)
+    if (!material) return null
+    return materials.mergeArtifacts(materialId, (current) => ({
+      ...current,
+      extract: { ...extractArtifactsOf(material), legacy: false },
+    }))
+  }
+
+  /**
+   * 给还没有指纹的旧原料盖章，只做一次。盖过的不再改动。
+   * @param {string} materialId
+   * @returns {Promise<object|null>} 盖章后的原料，或 null
+   */
+  async function stampLegacy(materialId) {
+    const material = materials.get(materialId)
+    if (!material) return null
+    // 只有仍然对得上当前证据的旧包才允许盖章；对不上就让它保持陈旧，由重挖处理。
+    const artifacts = stampLegacyExtract(material, extractBundleMatchesEvidence)
+    if (!artifacts) return null
+    return materials.mergeArtifacts(materialId, () => artifacts)
+  }
+  /**
+   * 把页面 slug 解析成 canonical 对象 id。
+   *
+   * 先按编译器产出的 slug 反查（`pageSlugs` 是唯一来源，截断与 `_2` 去重都在里面），
+   * 再用对象身份兜底，避免把 slug 字符串本身当成身份。
+   * @param {string} slug
+   * @param {string|undefined} pageType
+   * @param {string} [knowledgeBaseId]
+   * @returns {Promise<string|null>}
+   */
+  async function resolveSubject(slug, pageType, knowledgeBaseId) {
+    if (!knowledgeBaseId) return null
+    const objects = canonical.entries().map(([, row]) => row)
+      .filter((row) => row && row.knowledgeBaseId === knowledgeBaseId)
+    const type = pageType ?? (String(slug).startsWith('entity/') ? 'entity'
+      : String(slug).startsWith('relation/') ? 'relation' : 'concept')
+    // 编译器产出的 slug 表：对每个候选材料算一遍，命中即返回其对象。
+    for (const material of scoped(materials.list(), knowledgeBaseId)) {
+      const evidence = material?.evidence
+      if (!evidence || evidence.kind !== 'db.table') continue
+      let slugs
+      try {
+        slugs = pageSlugs(evidence)
+      } catch {
+        continue
+      }
+      if (type === 'entity' && slugs.entity === slug) {
+        const table = objects.find((row) => row.kind === 'table' && row.identity?.table === evidence.table)
+        if (table) return table.id
+      }
+      if (type === 'concept') {
+        for (const [column, conceptSlug] of slugs.dictionaries ?? []) {
+          if (conceptSlug !== slug) continue
+          const hit = objects.find((row) => row.kind === 'column'
+            && row.identity?.table === evidence.table && row.identity?.column === column)
+          if (hit) return hit.id
+        }
+      }
+      if (type === 'relation') {
+        // `relations` 是 key → slug 的映射；按值匹配到的那条关系再按身份取对象。
+        const matched = [...(slugs.relations ?? [])].find(([, relationSlugValue]) => relationSlugValue === slug)
+        if (!matched) continue
+        const [key] = matched
+        const [fromTable, fromColumn, toTable, toColumn] = String(key).split('\0')
+        const hit = objects.find((row) => row.kind === 'association'
+          && row.identity?.fromTable === fromTable && row.identity?.fromColumn === fromColumn
+          && row.identity?.toTable === toTable && row.identity?.toColumn === toColumn)
+        if (hit) return hit.id
+      }
+    }
+    return null
+  }
+
+  /**
+   * 页面写入成功后把 slug 回填到对象上，页面与对象靠字段互指。
+   * @param {string} subjectId
+   * @param {string} slug
+   * @param {string} [knowledgeBaseId]
+   */
+  async function linkSubject(subjectId, slug, knowledgeBaseId) {
+    if (!subjectId) return
+    const object = canonical.get(subjectId)
+    if (!object) return
+    if (object.refs?.pageSlug === slug) return
+    await canonical.put(subjectId, { ...object, refs: { ...(object.refs ?? {}), pageSlug: slug } })
   }
   const scoped = (rows, knowledgeBaseId) => knowledgeBaseId ? rows.filter((row) => row.knowledgeBaseId === knowledgeBaseId) : rows
   const listBases = () => basesTable.entries().map(([, value]) => value).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
@@ -350,6 +479,8 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
   return {
     store,
     materials,
+    /** 投影写入的 canonical / retrieval / coverage 表。测试与诊断直读。 */
+    projectTables,
     /** 一条决策的落地（单写者）。evidenceRefs 必须指向已入库原料。 */
     decide(decision, { source = 'pipeline', decisionId = `dec_${Date.now()}`, knowledgeBaseId } = {}) {
       return queue.run(async () => {
@@ -359,7 +490,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
           return { outcome: 'rejected', slug: decision?.slug, reason: `unknown evidence refs: ${missing.join(', ')}` }
         }
         const bound = knowledgeBaseId ? { ...env, knowledgeBaseId } : env
-        return applyDecision(decision, { ...bound, source, decisionId })
+        return await applyDecision(decision, { ...bound, source, decisionId })
       })
     },
     /** 追加一批原料（数据源剖析或问数沉淀）。 */
@@ -412,7 +543,24 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
         if (!material) throw new Error(`material ${materialId} not found`)
         const { bundle, addedNodes, addedLinks } = commitExtractDelta(material, delta ?? {})
         await materials.setExtractBundle(materialId, bundle)
+        // 抽取产物变了，指纹必须同步，否则投影一直对着旧产物。
+        await stampExtractArtifacts(materialId)
         return { materialId, addedNodes, addedLinks, nodes: bundle.nodes.length, links: bundle.links.length }
+      })
+    },
+    /**
+     * 显式解封。已封印的包要继续提交时必须先走这一步。
+     * @param {string} materialId
+     */
+    unsealExtract(materialId) {
+      return queue.run(async () => {
+        const material = materials.get(materialId)
+        if (!material) throw new Error(`material ${materialId} not found`)
+        if (!material.extractBundle) throw new Error(`material ${materialId} has no extractBundle`)
+        const bundle = { ...material.extractBundle, sealed: false }
+        await materials.setExtractBundle(materialId, bundle)
+        await stampExtractArtifacts(materialId)
+        return { materialId, sealed: false, nodes: bundle.nodes.length, links: bundle.links.length }
       })
     },
     /** 封印 extractBundle。 */
@@ -424,6 +572,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
           ? sealExtractBundle(material, completeness)
           : sealNoModelExtract(material)
         await materials.setExtractBundle(materialId, bundle)
+        await stampExtractArtifacts(materialId)
         return { materialId, sealed: true, completeness: bundle.completeness }
       })
     },
@@ -444,6 +593,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
             continue
           }
           await materials.setExtractBundle(id, bundle)
+          await stampLegacy(id)
           sealed.push(id)
         }
         return { sealed, skipped }
@@ -461,6 +611,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
         proposals: (knowledgeBaseId) => scoped(store.proposals.list(), knowledgeBaseId),
         env,
         recordPageTrace: writePageTrace,
+        stampLegacy,
       }, opts))
     },
     /**
@@ -470,6 +621,106 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
      */
     applyJudgements(knowledgeBaseId, judgements) {
       return queue.run(async () => applyJudgements(projectTables, knowledgeBaseId, judgements))
+    },
+    /**
+     * 回填页面 `subjectId` 与对象的 `refs.pageSlug`，并把无法解析的命中记成缺口。
+     *
+     * 只补字段、不删数据。默认预演，`dryRun: false` 才写库。
+     * @param {{knowledgeBaseId?: string, dryRun?: boolean}} [opts]
+     * @returns {Promise<object>}
+     */
+    async backfillIdentity({ knowledgeBaseId, dryRun = true } = {}) {
+      const baseId = knowledgeBaseId || this.resolveBase()?.id
+      const pages = scoped(store.pages.list(), baseId)
+      const objects = canonical.entries().map(([, row]) => row)
+        .filter((row) => row && (!baseId || row.knowledgeBaseId === baseId))
+      const byId = new Map(objects.map((row) => [row.id, row]))
+      const plannedPages = []
+      const plannedRefs = []
+      for (const page of pages) {
+        if (page.subjectId && byId.has(page.subjectId)) continue
+        const subjectId = await resolveSubject(page.slug, page.pageType, baseId)
+        if (!subjectId) {
+          plannedPages.push({ slug: page.slug, subjectId: null })
+          continue
+        }
+        plannedPages.push({ slug: page.slug, subjectId })
+        const object = byId.get(subjectId)
+        if (object && object.refs?.pageSlug !== page.slug) {
+          plannedRefs.push({ objectId: subjectId, pageSlug: page.slug })
+        }
+      }
+      const hits = retrieval.entries().map(([, row]) => row)
+        .filter((row) => !baseId || row.knowledgeBaseId === baseId)
+      const dangling = hits.filter((hit) => !byId.has(hit.objectId)).map((hit) => hit.objectId)
+      const summary = {
+        dryRun,
+        pagesScanned: pages.length,
+        pagesResolved: plannedPages.filter((item) => item.subjectId).length,
+        pagesUnresolved: plannedPages.filter((item) => !item.subjectId).length,
+        refsMissing: plannedRefs.length,
+        danglingHits: dangling.length,
+      }
+      if (dryRun) return { ...summary, plannedPages, plannedRefs, dangling: [...new Set(dangling)] }
+
+      for (const plan of plannedPages) {
+        if (!plan.subjectId) continue
+        const page = store.pages.get(plan.slug, baseId)
+        if (!page) continue
+        await store.pages.put(plan.slug, { ...page, subjectId: plan.subjectId })
+      }
+      for (const plan of plannedRefs) {
+        const object = canonical.get(plan.objectId)
+        if (!object) continue
+        await canonical.put(plan.objectId, { ...object, refs: { ...(object.refs ?? {}), pageSlug: plan.pageSlug } })
+      }
+      if (dangling.length > 0) {
+        await putCoverageGap(projectTables, baseId, [...new Set(dangling)].map((objectId) => ({
+          severity: 'dangling_hit',
+          ref: objectId,
+          detail: 'retrieval hit has no canonical object',
+        })), '__identity__')
+      }
+      return { ...summary, written: plannedPages.length + plannedRefs.length }
+    },
+    /**
+     * 当前累计写入数。任务开始时取一次，判定时取差值。
+     * @returns {number}
+     */
+    writeMark() {
+      return pagesTable.writes() + proposalsTable.writes() + revisionsTable.writes()
+        + canonical.writes() + retrieval.writes() + coverage.writes()
+    },
+    /**
+     * 判断一条面板任务是否真的完成。看终态，不看调用次数或模型自述。
+     *
+     * `task.materials` 是本轮那一批；缺省时只统计这一轮真正有写入的原料，不去推断整库。
+     * @param {{kind: 'collect'|'compile', knowledgeBaseId?: string, materials?: object[], writeMark?: number}} task
+     * @returns {Promise<{ok: boolean, reasons: string[], detail: object}>}
+     */
+    async settleTask(task) {
+      const knowledgeBaseId = task?.knowledgeBaseId
+      const rows = Array.isArray(task?.materials) && task.materials.length > 0
+        ? task.materials
+        : scoped(materials.list(), knowledgeBaseId).filter((row) => task?.materialIds?.includes(row.id))
+      const effectiveWrites = typeof task?.writeMark === 'number'
+        ? this.writeMark() - task.writeMark
+        : 0
+      if (task?.kind === 'compile') {
+        return settleRound({
+          kind: 'compile',
+          materials: rows,
+          page: (slug, baseId) => store.pages.get(slug, baseId) ?? null,
+          knowledgeBaseId,
+          effectiveWrites,
+        })
+      }
+      return settleRound({
+        kind: 'collect',
+        materials: rows,
+        page: (slug, baseId) => store.pages.get(slug, baseId) ?? null,
+        knowledgeBaseId,
+      })
     },
     /**
      * 记录无模型覆盖缺口。
@@ -505,7 +756,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
         if (!cur) throw new Error(`proposal ${id} not found`)
         if (status === 'accepted' && cur.kind === 'review' && cur.publish) {
           const exists = Boolean(store.pages.get(cur.publish.slug, cur.knowledgeBaseId))
-          const result = applyDecision({
+          const result = await applyDecision({
             ...cur.publish,
             action: exists ? 'update' : (cur.publish.action || 'new'),
           }, { ...env, knowledgeBaseId: cur.knowledgeBaseId, decisionId: cur.decisionId, source: 'user' })
@@ -514,7 +765,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
         if (cur.kind === 'review' && typeof cur.objectId === 'string' && cur.objectId) {
           await syncAssociationCaliber(projectTables, cur.objectId, cur.knowledgeBaseId, status)
         }
-        store.proposals.set(id, { status })
+        await store.proposals.set(id, { status })
         return store.proposals.get(id)
       })
     },
@@ -553,7 +804,7 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
         for (const slug of slugs) {
           const page = store.pages.get(slug, knowledgeBaseId)
           if (!page) continue
-          writePageTrace(slug, knowledgeBaseId, recordedPageSpans(page, null, { ...window, lead, outcome: page.status }).filter((span) => span.name === 'compile.lead' || span.id === `compile:${slug}`))
+          await writePageTrace(slug, knowledgeBaseId, recordedPageSpans(page, null, { ...window, lead, outcome: page.status }).filter((span) => span.name === 'compile.lead' || span.id === `compile:${slug}`))
         }
         return { pages: slugs.size }
       })
@@ -590,9 +841,15 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
       const baseId = knowledgeBaseId || this.resolveBase().id
       return resolveKnowledge(projectTables, baseId, query, { limit, includeDrafts, facets })
     },
+    /**
+     * 覆盖清单，并附只读检查结果。
+     * @param {string} [knowledgeBaseId]
+     * @returns {object}
+     */
     coverage(knowledgeBaseId) {
       const baseId = knowledgeBaseId || this.resolveBase().id
-      return coverage.get(baseId) ?? { knowledgeBaseId: baseId, generation: 0, items: [], stats: {} }
+      const recorded = coverage.get(baseId) ?? { knowledgeBaseId: baseId, generation: 0, items: [], stats: {} }
+      return { ...recorded, lint: this.lint(baseId) }
     },
     canonicalObject(id) {
       return canonical.get(id) ?? null
@@ -603,7 +860,29 @@ export function createWikiService({ domain, now = () => new Date().toISOString()
     },
     graph: (opts = {}) => graphOverview(store.pages.list(), opts),
     expand: (center, opts = {}) => graphExpand(scoped(store.pages.list(), opts.knowledgeBaseId), center, opts),
-    lint: () => ({ deadLinks: deadLinks(store.pages.list()) }),
+    /**
+     * 只读检查：死链、身份、指纹、口径。不写库。
+     * @param {string} [knowledgeBaseId]
+     * @returns {object}
+     */
+    lint(knowledgeBaseId) {
+      // 没有任何知识库时不做归属过滤：调用方（含测试）可能还没建库。
+      const baseId = knowledgeBaseId ?? (listBases().length > 0 ? this.resolveBase()?.id : undefined)
+      const pages = scoped(store.pages.list(), baseId)
+      const hits = projectTables.retrieval.entries()
+        .map(([, row]) => row)
+        .filter((row) => !baseId || row.knowledgeBaseId === baseId)
+      const objects = canonical.entries()
+        .map(([, row]) => row)
+        .filter((row) => row && (!baseId || row.knowledgeBaseId === baseId))
+      const materialRows = scoped(materials.list(), baseId)
+      return {
+        deadLinks: deadLinks(pages),
+        identity: lintIdentity({ pages, hits, canonical: objects }),
+        fingerprints: lintFingerprints(materialRows),
+        caliber: lintCaliber(hits, (id) => canonical.get(id)),
+      }
+    },
     bases: {
       list: listBases,
       get: (id) => basesTable.get(id),

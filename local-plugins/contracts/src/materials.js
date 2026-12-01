@@ -93,13 +93,22 @@ export function validateRawMaterial(o) {
   return finish(e)
 }
 
+/**
+ * 原料状态迁移。
+ *
+ * `decided` 不是终态：派生阶段由输入指纹决定，同一条原料的抽取或页面过期后要能重新投影。
+ * - `decided → decided`：成功路径的同态重写，不表示失败被忽略。
+ * - `decided → failed`：投影失败时如实写下状态。
+ * - `decided → captured`：页面或抽取过期，回到待派生。
+ * `failed → decided` 仍不允许：失败原料必须先回到 `captured`。
+ */
 const TRANSITIONS = Object.freeze({
   captured: Object.freeze(['decided', 'failed']),
   failed: Object.freeze(['captured']),
-  decided: Object.freeze([]),
+  decided: Object.freeze(['captured', 'failed', 'decided']),
 })
 
-/** 原料状态迁移。decided 为终态；failed 只能重置为 captured 重放。 */
+/** 原料状态迁移。`decided` 可被指纹判据重新打开；failed 只能重置为 captured 重放。 */
 export function validateMaterialTransition(from, to) {
   const e = []
   checkEnum(from, MATERIAL_STATUS, 'from', e)

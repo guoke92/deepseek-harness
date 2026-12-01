@@ -88,7 +88,7 @@ test('compile stays inside the selected knowledge base', async () => {
   assert.equal(svc.page(slug, customers.id).knowledgeBaseId, customers.id)
 })
 
-test('a rejected decision in a batch writes no page', () => {
+test('a rejected decision in a batch writes no page', async () => {
   const store = createWikiStore({
     pages: createMemoryTable(),
     proposals: createMemoryTable(),
@@ -104,7 +104,7 @@ test('a rejected decision in a batch writes no page', () => {
     now: () => '2026-01-01T00:00:00.000Z',
     knowledgeBaseId: 'kb_a',
   }
-  const result = applyDecisions([
+  const result = await applyDecisions([
     {
       schemaVersion: 1, action: 'new', slug: 'entity/orders', pageType: 'entity',
       confidence: 0.95, rationale: '表', evidenceRefs: ['m1'], body: '# orders\n\n订单。',

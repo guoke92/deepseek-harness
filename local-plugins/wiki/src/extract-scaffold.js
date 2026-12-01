@@ -7,18 +7,49 @@ import { extractHashOf } from '@local/contracts'
 import { buildEvidenceBrief } from './extract-rounds.js'
 
 /**
- * 本批原料是否都已完成模型深挖。空列表或任一仍是 no_model 脚手架都算未完成。
- * @param {object[]} materials
+ * 这份抽取是否仍然对得上当前证据。
+ *
+ * 旧哈希不含关系判定与断言 key，所以哈希相等证明不了什么；这里按包自己是哪种来源分别核对：
+ * 脚手架包必须与当前证据算出的节点集合一致，模型包必须让每个锚点都能落到当前断言上。
+ * @param {object} material
+ * @returns {boolean}
  */
-export function hasModelExtract(materials) {
-  const list = materials ?? []
-  if (list.length === 0) return false
-  return list.every((material) => {
-    const bundle = material?.extractBundle
-    if (!bundle?.sealed) return false
-    const abstain = bundle.completeness?.abstainReasons
-    return !(Array.isArray(abstain) && abstain.includes('no_model'))
+export function extractBundleMatchesEvidence(material) {
+  const bundle = material?.extractBundle
+  if (!bundle) return true
+  const assertions = Array.isArray(material.assertions) ? material.assertions : []
+  const keys = new Set(assertions.map((item) => item?.key).filter((key) => typeof key === 'string'))
+  const nodes = Array.isArray(bundle.nodes) ? bundle.nodes : []
+  const links = Array.isArray(bundle.links) ? bundle.links : []
+
+  // 脚手架那部分必须按当前证据重算。关系判定变了不改变节点 id，只改变 support / confidence，
+  // 只比 id 集合发现不了；而且这一半与包里有没有模型节点无关，混在模型分支里就会漏判。
+  const expected = buildExtractScaffoldDelta(material)
+  // 比对比的是「这份脚手架讲的形状是否还成立」：节点与边的集合，加上每条边的 support。
+  // 不含 confidence —— 调高置信度是合法的深挖产出，不该因此作废整包。
+  const fingerprint = (value) => JSON.stringify({
+    nodes: [...(value.nodes ?? [])].map((node) => [node.id, node.kind, node.support]).sort(),
+    links: [...(value.links ?? [])].map((link) => [link.id, link.fromRef, link.toRef, link.support]).sort(),
   })
+  // 升级前的包没有 origin：按 id 前缀认回脚手架那一半，不能整份跳过比对——
+  // 关系判定变了只改 support / confidence，跳过就等于让旧判定永久通过。
+  const isScaffold = (value) => value?.origin === 'scaffold'
+    || (value?.origin !== 'model' && String(value?.id ?? '').startsWith('scaffold:'))
+  const scaffoldNodes = nodes.filter(isScaffold)
+  const scaffoldLinks = links.filter(isScaffold)
+  // 纯模型包没有脚手架那半可比，只核对锚点；只有带脚手架节点的包才要求那半与当前证据一致。
+  const hasScaffoldPart = scaffoldNodes.length > 0 || scaffoldLinks.length > 0
+    || nodes.some((node) => node.origin === 'scaffold')
+  if (hasScaffoldPart && fingerprint({ nodes: scaffoldNodes, links: scaffoldLinks }) !== fingerprint(expected)) {
+    return false
+  }
+
+  // 模型那部分无法重算，只能核对锚点：指向已消失断言的锚点说明证据换了。
+  // 没有 assertionKey 的锚点（`materialId` + `ref`）解析不了断言，不能据此判为不一致，
+  // 否则每次采集都会把完成的深挖重建掉。
+  return nodes.every((node) => (node.evidenceAnchors ?? []).every((anchor) => (
+    typeof anchor?.assertionKey !== 'string' || keys.has(anchor.assertionKey)
+  )))
 }
 
 /**
@@ -29,7 +60,10 @@ export function shouldSkipExtractScaffold(material) {
   const bundle = material?.extractBundle
   if (!bundle?.sealed) return false
   const abstain = bundle.completeness?.abstainReasons
-  return !(Array.isArray(abstain) && abstain.includes('no_model'))
+  // 脚手架封印是确定性的占位，重建零成本；留着旧版本反而会把已被取代的节点当成结论。
+  if (Array.isArray(abstain) && abstain.includes('no_model')) return false
+  // 模型封印保留，但它必须仍然对得上当前证据。
+  return extractBundleMatchesEvidence(material)
 }
 
 /**
@@ -196,7 +230,10 @@ export function scaffoldCompleteness() {
  */
 export function buildScaffoldedExtractBundle(material) {
   if (shouldSkipExtractScaffold(material)) return null
-  const { nodes, links } = buildExtractScaffoldDelta(material)
+  // 脚手架产出的节点由写入方盖章，调用方无法伪造。
+  const delta = buildExtractScaffoldDelta(material)
+  const nodes = delta.nodes.map((node) => ({ ...node, origin: 'scaffold' }))
+  const links = delta.links.map((link) => ({ ...link, origin: 'scaffold' }))
   const brief = buildEvidenceBrief(material)
   const extractHash = extractHashOf({
     structureHash: material.structureHash,

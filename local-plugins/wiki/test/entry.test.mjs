@@ -45,7 +45,7 @@ test('the model sees wiki read tools, material tools, collect, and one gated dec
   const names = ctx.registered.map((t) => t.name).sort()
   assert.deepEqual(names, [
     'wiki_apply_decision', 'wiki_collect', 'wiki_collect_l0', 'wiki_compile', 'wiki_corroborate_apply',
-    'wiki_coverage', 'wiki_evidence_brief', 'wiki_extract_commit', 'wiki_extract_seal',
+    'wiki_coverage', 'wiki_evidence_brief', 'wiki_extract_commit', 'wiki_extract_seal', 'wiki_extract_unseal',
     'wiki_get_material', 'wiki_graph_expand', 'wiki_ingest_code', 'wiki_ingest_doc', 'wiki_list_materials',
     'wiki_list_pipeline_materials', 'wiki_note_no_model', 'wiki_outline', 'wiki_pipeline_finish',
     'wiki_pipeline_report', 'wiki_project_technical', 'wiki_read_page', 'wiki_resolve', 'wiki_search',
@@ -110,4 +110,12 @@ test('a model delete decision creates a proposal and never removes the page', as
   const d = JSON.parse(await exec(ctx, 'wiki_apply_decision', { decision: { schemaVersion: 1, action: 'delete', slug: 'entity/ca_fee_order', confidence: 0.95, rationale: '下线', evidenceRefs: [id], body: null } }))
   assert.equal(d.outcome, 'proposal')
   assert.equal(JSON.parse(await exec(ctx, 'wiki_read_page', { slug: 'entity/ca_fee_order' })).status, 'published')
+})
+
+test('thresholds come from config and a bad config fails at load', async () => {
+  const { resolveConfig } = await import('../src/config.js')
+  assert.deepEqual(resolveConfig({}), { autoPublishThreshold: 0.85, draftThreshold: 0.5 })
+  assert.throws(() => resolveConfig({ draftThreshold: 0.9, autoPublishThreshold: 0.5 }), /must not exceed/)
+  assert.throws(() => resolveConfig({ autoPublishThreshold: 2 }), /must be a number in/)
+  assert.throws(() => resolveConfig({ draftThreshold: -1 }), /must be a number in/)
 })

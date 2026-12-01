@@ -41,7 +41,7 @@ test('an invalid input is rejected before anything is written', async () => {
   assert.equal(store.list().length, 0)
 })
 
-test('captured → decided moves status and decisionId together', async () => {
+test('captured → decided moves status and decisionId together, and decided reopens', async () => {
   const store = createMaterialStore(deps())
   const { id } = await store.capture(input)
   assert.equal(store.pending().length, 1)
@@ -49,7 +49,15 @@ test('captured → decided moves status and decisionId together', async () => {
   assert.equal(decided.status, 'decided')
   assert.equal(decided.decisionId, 'dec_1')
   assert.equal(store.pending().length, 0)
-  await assert.rejects(store.transition(id, 'captured'), /not allowed/)
+  // 抽取或页面过期后回到待派生；同态重写与失败态也要能写下
+  const reopened = await store.transition(id, 'captured')
+  assert.equal(reopened.status, 'captured')
+  assert.equal(reopened.decisionId, null)
+  await store.transition(id, 'decided', { decisionId: 'dec_2' })
+  assert.equal((await store.transition(id, 'decided', { decisionId: 'dec_3' })).decisionId, 'dec_3')
+  const failed = await store.transition(id, 'failed', { failureReason: '投影失败' })
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.failureReason, '投影失败')
 })
 
 test('a failed decision keeps the material and its reason; only failed → captured replays it', async () => {
@@ -117,7 +125,7 @@ test('a content change clears the previous extractBundle', async () => {
     schemaVersion: 1,
     nodes: [{
       id: 'n1', kind: 'concept', title: '旧概念', support: 'direct', confidence: 0.9,
-      evidenceAnchors: [{ ref: 't' }],
+      evidenceAnchors: [{ materialId: 'raw_abc123', ref: 't' }],
     }],
     links: [],
     sealed: true,
@@ -152,7 +160,7 @@ test('identical recapture drops a no_model extractBundle but keeps a real one', 
     schemaVersion: 1,
     nodes: [{
       id: 'n1', kind: 'concept', title: '保留', support: 'direct', confidence: 0.9,
-      evidenceAnchors: [{ ref: 't' }],
+      evidenceAnchors: [{ materialId: 'raw_abc123', ref: 't' }],
     }],
     links: [],
     sealed: true,

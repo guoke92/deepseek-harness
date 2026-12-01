@@ -17,16 +17,16 @@ export const DEFAULT_THRESHOLDS = Object.freeze({ autoPublishThreshold: 0.85, dr
  * @param {object} decision 已通过 validateDecision 的决策
  * @param {{pages: object, proposals: object, log: (entry: object) => void, now: () => string, thresholds?: object, source?: string}} env
  *   pages: { get(slug), put(slug, record) }；proposals: { add(record) }；source: 决策来源 pipeline|agent|user
- * @returns {{outcome: 'published'|'draft'|'log'|'proposal'|'rejected', slug: string, reason?: string}}
+ * @returns {Promise<{outcome: 'published'|'draft'|'log'|'proposal'|'rejected', slug: string, reason?: string}>}
  */
-export function applyDecision(decision, env) {
+export async function applyDecision(decision, env) {
   const checked = validateDecision(decision)
   if (!checked.ok) return { outcome: 'rejected', slug: decision?.slug, reason: checked.errors.join('; ') }
   const thresholds = env.thresholds ?? DEFAULT_THRESHOLDS
   const at = env.now()
   const source = env.source ?? 'pipeline'
   if (decision.review) {
-    env.proposals.add(stampBase({
+    await env.proposals.add(stampBase({
       schemaVersion: 1,
       kind: 'review',
       id: `rv_${decision.slug.replace('/', '_')}_${at}`,
@@ -42,22 +42,22 @@ export function applyDecision(decision, env) {
       createdAt: at,
       status: 'open',
     }, env))
-    env.log({ type: 'propose', ref: decision.slug, summary: `review proposal: ${decision.review.reasons.join('; ')}` })
+    await env.log({ type: 'propose', ref: decision.slug, summary: `review proposal: ${decision.review.reasons.join('; ')}` })
     return { outcome: 'proposal', slug: decision.slug }
   }
   const route = routeDecision(decision, thresholds)
 
   if (decision.action === 'delete') {
-    env.proposals.add(stampBase({
+    await env.proposals.add(stampBase({
       schemaVersion: 1, kind: 'delete', id: `dp_${decision.slug.replace('/', '_')}_${at}`,
       slug: decision.slug, reason: decision.rationale, decisionId: env.decisionId, createdAt: at, status: 'open',
     }, env))
-    env.log({ type: 'propose', ref: decision.slug, summary: `delete proposal: ${decision.rationale}` })
+    await env.log({ type: 'propose', ref: decision.slug, summary: `delete proposal: ${decision.rationale}` })
     return { outcome: 'proposal', slug: decision.slug }
   }
 
   if (route === 'log') {
-    env.log({ type: 'decide', ref: decision.slug, summary: `low confidence ${decision.confidence}, not written` })
+    await env.log({ type: 'decide', ref: decision.slug, summary: `low confidence ${decision.confidence}, not written` })
     return { outcome: 'log', slug: decision.slug }
   }
 
@@ -93,7 +93,7 @@ export function applyDecision(decision, env) {
   }
 
   if (route === 'publish') {
-    if (next.published) env.revisions?.snapshot(decision.slug, next.version, next.published, source, at, env.knowledgeBaseId)
+    if (next.published) await env.revisions?.snapshot(decision.slug, next.version, next.published, source, at, env.knowledgeBaseId)
     next.published = content
     next.draft = null
     next.version = (next.version ?? 0) + 1
@@ -109,8 +109,27 @@ export function applyDecision(decision, env) {
   const checkedPage = validateWikiPage(next)
   if (!checkedPage.ok) return { outcome: 'rejected', slug: decision.slug, reason: checkedPage.errors.join('; ') }
   if (env.knowledgeBaseId) next.knowledgeBaseId = existing?.knowledgeBaseId || env.knowledgeBaseId
-  env.pages.put(decision.slug, next)
-  env.log({ type: route === 'publish' ? 'publish' : 'draft', ref: decision.slug, summary: `${decision.action} v${next.version} confidence ${decision.confidence}` })
+  // 页面指向已存在的 canonical 对象。流水线刚投影完，解析不到即拒绝；
+  // 人手或 agent 手写的页面允许先无对象，由 lintIdentity 记为缺口。
+  if (typeof env.resolveSubject === 'function') {
+    const subjectId = await env.resolveSubject(decision.slug, decision.pageType ?? next.pageType, env.knowledgeBaseId)
+    if (subjectId) next.subjectId = subjectId
+    else if (env.requireSubject === true) {
+      return { outcome: 'rejected', slug: decision.slug, reason: `no canonical subject for ${decision.pageType ?? next.pageType} page ${decision.slug}` }
+    }
+  }
+  if (typeof env.stampBuiltFrom === 'function') {
+    const built = env.stampBuiltFrom(decision)
+    if (built) next.builtFrom = built
+  }
+  try {
+    await env.pages.put(decision.slug, next)
+  } catch (err) {
+    // 写入没落地就不能报 published：返回拒绝，让调用方与批量预演看到真实结果。
+    return { outcome: 'rejected', slug: decision.slug, reason: `page write failed: ${String(err?.message ?? err)}` }
+  }
+  if (typeof env.linkSubject === 'function') await env.linkSubject(next.subjectId, decision.slug, env.knowledgeBaseId)
+  await env.log({ type: route === 'publish' ? 'publish' : 'draft', ref: decision.slug, summary: `${decision.action} v${next.version} confidence ${decision.confidence}` })
   return { outcome: route === 'publish' ? 'published' : 'draft', slug: decision.slug }
 }
 
@@ -118,9 +137,9 @@ export function applyDecision(decision, env) {
  * 同一批决策一起落地。预演有一条被拒绝时，一条都不写。
  * @param {object[]} decisions
  * @param {object} env applyDecision 的 env
- * @returns {{applied: object[], rejected: object|null}}
+ * @returns {Promise<{applied: object[], rejected: object|null}>}
  */
-export function applyDecisions(decisions, env) {
+export async function applyDecisions(decisions, env) {
   const overlay = new Map()
   const preview = {
     ...env,
@@ -134,15 +153,16 @@ export function applyDecisions(decisions, env) {
         overlay.set(overlayKey(record.knowledgeBaseId || env.knowledgeBaseId, slug), record)
       },
     },
-    proposals: { add() {} },
-    revisions: { snapshot() {} },
-    log() {},
+    proposals: { async add() {} },
+    revisions: { async snapshot() {} },
+    async log() {},
   }
   for (const decision of decisions) {
-    const result = applyDecision(decision, preview)
+    const result = await applyDecision(decision, preview)
     if (result.outcome === 'rejected') return { applied: [], rejected: result }
   }
-  const applied = decisions.map((decision) => applyDecision(decision, env))
+  const applied = []
+  for (const decision of decisions) applied.push(await applyDecision(decision, env))
   return { applied, rejected: applied.find((result) => result.outcome === 'rejected') ?? null }
 }
 
@@ -151,24 +171,24 @@ function overlayKey(knowledgeBaseId, slug) {
 }
 
 /** 人工确认草稿：草稿覆盖发布正文，版本递增，旧发布正文先写入版本历史。 */
-export function promoteDraft(slug, env) {
+export async function promoteDraft(slug, env) {
   const page = env.pages.get(slug, env.knowledgeBaseId)
   if (!page?.draft) return { ok: false, reason: 'no draft to promote' }
-  if (page.published) env.revisions?.snapshot(slug, page.version, page.published, 'user', env.now(), env.knowledgeBaseId)
+  if (page.published) await env.revisions?.snapshot(slug, page.version, page.published, 'user', env.now(), env.knowledgeBaseId)
   const next = { ...page, published: { ...page.draft, editSource: 'user', editedAt: env.now() }, draft: null, status: 'published', version: page.version + 1 }
-  env.pages.put(slug, next)
-  env.log({ type: 'publish', ref: slug, summary: `draft promoted to v${next.version}` })
+  await env.pages.put(slug, next)
+  await env.log({ type: 'publish', ref: slug, summary: `draft promoted to v${next.version}` })
   return { ok: true, version: next.version }
 }
 
 /** 回滚：把指定历史版本的快照写成一个新版本（不删除历史）。 */
-export function revertTo(slug, version, env) {
+export async function revertTo(slug, version, env) {
   const page = env.pages.get(slug, env.knowledgeBaseId)
   const snap = env.revisions?.get(slug, version, env.knowledgeBaseId)
   if (!page || !snap) return { ok: false, reason: 'missing page or version' }
-  env.revisions.snapshot(slug, page.version, page.published, 'revert', env.now(), env.knowledgeBaseId)
+  await env.revisions.snapshot(slug, page.version, page.published, 'revert', env.now(), env.knowledgeBaseId)
   const next = { ...page, published: { ...snap, editSource: 'revert', editedAt: env.now() }, draft: null, status: 'published', version: page.version + 1 }
-  env.pages.put(slug, next)
+  await env.pages.put(slug, next)
   return { ok: true, version: next.version }
 }
 

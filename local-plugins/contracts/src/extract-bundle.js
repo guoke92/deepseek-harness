@@ -14,15 +14,89 @@ export const EXTRACT_NODE_KINDS = Object.freeze([
 ])
 
 /**
+ * 抽取节点与边的字段表。工具的 JSON Schema 与写库校验都从这一份生成，
+ * 避免“工具说能写、校验说不能”的分叉。
+ */
+export const EXTRACT_ANCHOR_SPEC = Object.freeze({
+  materialId: Object.freeze({ type: 'string', required: false }),
+  assertionKey: Object.freeze({ type: 'string', required: false }),
+  ref: Object.freeze({ type: 'string', required: false }),
+})
+
+export const EXTRACT_NODE_SPEC = Object.freeze({
+  id: Object.freeze({ type: 'string', required: true }),
+  kind: Object.freeze({ type: 'string', required: true, enum: EXTRACT_NODE_KINDS }),
+  title: Object.freeze({ type: 'string', required: true }),
+  support: Object.freeze({ type: 'string', required: true, enum: EXTRACT_SUPPORT }),
+  confidence: Object.freeze({ type: 'number', required: true }),
+  evidenceAnchors: Object.freeze({ type: 'anchors', required: true }),
+  aliases: Object.freeze({ type: 'stringArray', required: false }),
+  rationale: Object.freeze({ type: 'string', required: false }),
+})
+
+export const EXTRACT_LINK_SPEC = Object.freeze({
+  id: Object.freeze({ type: 'string', required: true }),
+  fromRef: Object.freeze({ type: 'string', required: true }),
+  toRef: Object.freeze({ type: 'string', required: true }),
+  predicate: Object.freeze({ type: 'string', required: true }),
+  support: Object.freeze({ type: 'string', required: true, enum: EXTRACT_SUPPORT }),
+  confidence: Object.freeze({ type: 'number', required: true }),
+  evidenceAnchors: Object.freeze({ type: 'anchors', required: true }),
+  rationale: Object.freeze({ type: 'string', required: false }),
+})
+
+/**
+ * 由字段表生成 JSON Schema 片段（用于工具参数）。
+ * @param {object} spec
+ * @returns {object}
+ */
+export function jsonSchemaOf(spec) {
+  const properties = {}
+  const required = []
+  for (const [name, field] of Object.entries(spec)) {
+    const out = { type: field.type }
+    if (field.type === 'anchors') {
+      out.type = 'array'
+      out.minItems = 1
+      out.items = { type: 'object', properties: jsonSchemaOf(EXTRACT_ANCHOR_SPEC).properties }
+    } else if (field.type === 'stringArray') {
+      out.type = 'array'
+      out.items = { type: 'string' }
+    }
+    if (field.enum) out.enum = [...field.enum]
+    if (field.description) out.description = field.description
+    properties[name] = out
+    if (field.required) required.push(name)
+  }
+  return required.length > 0 ? { type: 'object', properties, required } : { type: 'object', properties }
+}
+
+/** 工具参数里 `wiki_extract_commit.nodes` 的 JSON Schema。 */
+export function extractNodeJsonSchema() {
+  return jsonSchemaOf(EXTRACT_NODE_SPEC)
+}
+
+/** 工具参数里 `wiki_extract_commit.links` 的 JSON Schema。 */
+export function extractLinkJsonSchema() {
+  return jsonSchemaOf(EXTRACT_LINK_SPEC)
+}
+
+/**
  * @param {object} anchor
  */
 export function validateEvidenceAnchor(anchor) {
   if (!isObj(anchor)) return finish(['anchor must be an object'])
   const e = []
-  if (!isStr(anchor.assertionKey) && !isStr(anchor.ref)) {
-    e.push('anchor needs assertionKey or ref')
+  const hasAssertion = isStr(anchor.assertionKey)
+  const hasMaterial = isStr(anchor.materialId)
+  const hasRef = isStr(anchor.ref)
+  // 锚点要么指向原料里的断言，要么由原料 id 与具名引用共同定位。
+  // 单独一个 `ref` 无法被解析，只会变成悬空证据。
+  if (!hasAssertion && !(hasMaterial && hasRef)) {
+    e.push('anchor needs assertionKey, or both materialId and ref')
   }
-  if (anchor.materialId !== undefined && !isStr(anchor.materialId)) {
+  if (hasRef && anchor.ref === 'unknown') e.push("anchor.ref must name a real referent, not 'unknown'")
+  if (anchor.materialId !== undefined && !hasMaterial) {
     e.push('anchor.materialId must be a non-empty string when set')
   }
   return finish(e)
@@ -48,6 +122,9 @@ export function validateExtractNode(node) {
     }
   }
   if (node.aliases !== undefined && !isStrArr(node.aliases)) e.push('node.aliases must be a string array')
+  if (node.origin !== undefined && node.origin !== 'model' && node.origin !== 'scaffold') {
+    e.push("node.origin must be 'model' or 'scaffold' when set")
+  }
   if (node.rationale !== undefined && node.rationale !== null && typeof node.rationale !== 'string') {
     e.push('node.rationale must be a string when set')
   }
@@ -73,6 +150,9 @@ export function validateExtractLink(link) {
       const checked = validateEvidenceAnchor(link.evidenceAnchors[i])
       if (!checked.ok) e.push(...checked.errors.map((msg) => `evidenceAnchors[${i}]: ${msg}`))
     }
+  }
+  if (link.origin !== undefined && link.origin !== 'model' && link.origin !== 'scaffold') {
+    e.push("link.origin must be 'model' or 'scaffold' when set")
   }
   return finish(e)
 }

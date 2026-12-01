@@ -46,11 +46,13 @@ test('RawMaterial status and decisionId move together', () => {
   bad(c.validateRawMaterial({ ...m, status: 'captured', failureReason: 'stale' }))
 })
 
-test('RawMaterial state transitions: captured→decided|failed, failed→captured, decided is terminal', () => {
+test('RawMaterial state transitions: decided reopens for re-derivation but failed must reset first', () => {
   ok(c.validateMaterialTransition('captured', 'decided'))
   ok(c.validateMaterialTransition('captured', 'failed'))
   ok(c.validateMaterialTransition('failed', 'captured'))
-  bad(c.validateMaterialTransition('decided', 'captured'))
+  ok(c.validateMaterialTransition('decided', 'captured'))
+  ok(c.validateMaterialTransition('decided', 'decided'))
+  ok(c.validateMaterialTransition('decided', 'failed'))
   bad(c.validateMaterialTransition('failed', 'decided'))
   bad(c.validateMaterialTransition('captured', 'bogus'))
 })

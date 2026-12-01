@@ -9,11 +9,13 @@
  */
 import { randomBytes } from 'node:crypto'
 import {
-  contentHashOf, materialIdempotencyKey, validateExtractBundle, validateMaterialInput,
+  contentHashOf, materialIdempotencyKey, stableStringify, validateExtractBundle, validateMaterialInput,
   validateMaterialTransition, validateRawMaterial, SCHEMA_VERSION,
 } from '@local/contracts'
 import { createSerialQueue } from './queue.js'
 import { mergeSpans } from './trace.js'
+import { extractFp } from './invariants.js'
+import { extractBundleMatchesEvidence } from './extract-scaffold.js'
 
 /**
  * @typedef {object} MaterialTable
@@ -41,6 +43,31 @@ export function createMaterialStore({ table, now = () => new Date().toISOString(
   for (const [key, rows] of seeded) byKey.set(key, oldest(rows).id)
 
   /**
+   * 既有抽取是否仍然对得上这次投递的证据。
+   *
+   * 正文与结构/画像哈希相同不等于抽取仍然有效：关系判定、断言 key 都不在这三个哈希里。
+   * 有指纹时按指纹判；只有还没盖章的旧包才回落到旧哈希，而旧包在建包时就对应这份证据。
+   * @param {object} current 库里的原料
+   * @param {object} input 这次投递
+   * @returns {boolean}
+   */
+  function extractStillMatches(current, input) {
+    if (!current.extractBundle) return true
+    const incoming = {
+      ...current,
+      evidence: input.evidence ?? current.evidence,
+      assertions: input.assertions ?? current.assertions,
+      structureHash: input.structureHash ?? current.structureHash,
+      profileHash: input.profileHash ?? current.profileHash,
+    }
+    // 没有指纹的旧包只能靠包本身与证据是否一致来判断；有指纹时按指纹判。
+    if (!extractBundleMatchesEvidence(incoming)) return false
+    const saved = current.artifacts?.extract?.fp
+    if (saved === undefined) return true
+    return saved === extractFp(incoming)
+  }
+
+  /**
    * 把同一来源的多条原料收成最早的那条。内容取最新的一条。
    * @param {object[]} rows
    * @param {{content: string, evidence: object, datasourceId: number|null, updatedAt?: string}|null} incoming
@@ -51,14 +78,27 @@ export function createMaterialStore({ table, now = () => new Date().toISOString(
     const contentHash = incoming ? contentHashOf(incoming.content) : fresh.contentHash
     const structureChanged = incoming?.structureHash != null
       && incoming.structureHash !== canonical.structureHash
-    const profileOnly = incoming?.profileHash != null
-      && incoming.structureHash != null
-      && incoming.structureHash === canonical.structureHash
+    const profileChanged = incoming?.profileHash != null
       && incoming.profileHash !== canonical.profileHash
-    const changed = contentHash !== canonical.contentHash || structureChanged || profileOnly
+    // 关系判定与断言只体现在这两项里，两个哈希都不含它们。
+    const evidenceChanged = incoming?.evidence !== undefined
+      && stableStringify(incoming.evidence) !== stableStringify(canonical.evidence)
+    const assertionsChanged = incoming?.assertions !== undefined
+      && stableStringify(incoming.assertions) !== stableStringify(canonical.assertions)
+    const contentHashChanged = contentHash !== canonical.contentHash
+    const changed = contentHashChanged || structureChanged || profileChanged
+      || evidenceChanged || assertionsChanged
     if (changed) {
       const next = await table.update(canonical.id, (cur) => {
-        const { failureReason: _drop, refreshKind: _refresh, extractBundle: _bundle, ...rest } = cur
+        const { failureReason: _drop, refreshKind: _refresh, artifacts: _artifacts, ...rest } = cur
+        // 证据变了就不再保留旧抽取：它讲的是上一份证据。
+        // 脚手架（no_model）封印本来就是占位，一律作废，便于模型接线后重挖。
+        const scaffolded = Array.isArray(cur.extractBundle?.completeness?.abstainReasons)
+          && cur.extractBundle.completeness.abstainReasons.includes('no_model')
+        // 正文或结构/画像哈希变了，抽取确定作废；只有「看起来没变」时才去比对包与证据。
+        const keep = Boolean(cur.extractBundle) && !scaffolded && !contentHashChanged
+          && structureChanged === false && profileChanged === false
+          && extractStillMatches(cur, incoming ?? {})
         const out = {
           ...rest,
           content: fresh.content,
@@ -69,12 +109,13 @@ export function createMaterialStore({ table, now = () => new Date().toISOString(
           decisionId: null,
           updatedAt: incoming?.updatedAt ?? fresh.updatedAt ?? fresh.createdAt ?? now(),
         }
+        if (keep) out.extractBundle = cur.extractBundle
+        else delete out.extractBundle
         if (fresh.assertions) out.assertions = fresh.assertions
         if (fresh.emphasis) out.emphasis = fresh.emphasis
         if (fresh.structureHash) out.structureHash = fresh.structureHash
         if (fresh.profileHash) out.profileHash = fresh.profileHash
-        if (profileOnly && !structureChanged) out.refreshKind = 'profile'
-        // 证据变了则作废旧深挖；由后续 wiki_extract_* / lead 重写
+        // 上一代抽取与投影作废：指纹由下一轮派生重新盖章
         return out
       })
       const checked = validateRawMaterial(next)
@@ -105,34 +146,32 @@ export function createMaterialStore({ table, now = () => new Date().toISOString(
     })
     return queue.run(async () => {
       const rows = table.list().filter((row) => sourceKey(row) === key)
+      // 「正文没变」不等于「证据没变」：关系判定不进 structureHash / profileHash，
+      // 只体现在 assertions 里。所以这里要连 evidence 与断言一起比，否则会走进保留旧包的分支。
       const identical = rows.length === 1 && rows[0].contentHash === contentHash
         && (input.structureHash === undefined || input.structureHash === rows[0].structureHash)
         && (input.profileHash === undefined || input.profileHash === rows[0].profileHash)
+        && (input.evidence === undefined || stableStringify(input.evidence) === stableStringify(rows[0].evidence))
+        && (input.assertions === undefined || stableStringify(input.assertions) === stableStringify(rows[0].assertions))
       if (identical) {
         const existing = rows[0]
         if (existing.status === 'captured') return { id: existing.id, created: false }
         // 采集再次覆盖：即使正文未变，也清掉旧编译结果，回到待编译。
-        // 保留非 no_model 的 extractBundle：L0 指纹未变时可跳过重挖。
-        // no_model 降级封印在下次采集时作废，便于模型接线后重挖。
         const next = await table.update(existing.id, (cur) => {
-          const { failureReason: _drop, refreshKind: _refresh, ...rest } = cur
+          const { failureReason: _drop, refreshKind: _refresh, artifacts: _artifacts, extractBundle: _bundle, ...rest } = cur
+          // 正文与结构/画像哈希都可能没变，而证据已经变了（关系判定就不在那三个哈希里），
+          // 所以这里必须先把新证据写进去，再按抽取是否仍然对得上决定保留还是重建。
+          if (input.evidence) rest.evidence = input.evidence
+          if (input.assertions) rest.assertions = input.assertions
+          if (input.emphasis) rest.emphasis = input.emphasis
+          if (input.structureHash) rest.structureHash = input.structureHash
+          if (input.profileHash) rest.profileHash = input.profileHash
+          const stale = !extractStillMatches(cur, input)
           const noModel = Array.isArray(cur.extractBundle?.completeness?.abstainReasons)
             && cur.extractBundle.completeness.abstainReasons.includes('no_model')
-          if (noModel) {
-            const { extractBundle: _bundle, ...without } = rest
-            return {
-              ...without,
-              status: 'captured',
-              decisionId: null,
-              updatedAt: now(),
-            }
-          }
-          return {
-            ...rest,
-            status: 'captured',
-            decisionId: null,
-            updatedAt: now(),
-          }
+          const base = { ...rest, status: 'captured', decisionId: null, updatedAt: now() }
+          if (!stale && !noModel && cur.extractBundle) base.extractBundle = cur.extractBundle
+          return base
         })
         const checked = validateRawMaterial(next)
         if (!checked.ok) throw new Error(`material record invalid: ${checked.errors.join('; ')}`)
@@ -202,6 +241,27 @@ export function createMaterialStore({ table, now = () => new Date().toISOString(
   }
 
   /**
+   * 合并写入派生件的代际记录。`artifacts` 的每一组指纹各自独立。
+   * @param {string} id
+   * @param {(current: object) => object} patch 收到合并前的 `artifacts`，返回合并后的
+   * @returns {Promise<object>}
+   */
+  function mergeArtifacts(id, patch) {
+    return queue.run(async () => {
+      const current = table.get(id)
+      if (!current) throw new Error(`material ${id} not found`)
+      const next = await table.update(id, (cur) => ({
+        ...cur,
+        artifacts: patch(cur.artifacts ?? {}),
+        updatedAt: now(),
+      }))
+      const checked = validateRawMaterial(next)
+      if (!checked.ok) throw new Error(`material record invalid after artifacts: ${checked.errors.join('; ')}`)
+      return next
+    })
+  }
+
+  /**
    * 把已有原料归入知识库，并改写幂等键。内容不变。
    * @param {string} id
    * @param {string} knowledgeBaseId
@@ -260,6 +320,7 @@ export function createMaterialStore({ table, now = () => new Date().toISOString(
     assignBase,
     reconcile,
     setExtractBundle,
+    mergeArtifacts,
     /**
      * 把本知识库里来自旧数据源的原料改到副本上。幂等键不含数据源 id。
      * @param {string} knowledgeBaseId

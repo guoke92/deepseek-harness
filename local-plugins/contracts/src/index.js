@@ -26,7 +26,7 @@ export { defaultPolicy, validatePolicy, validatePolicyScope, mergePolicy } from 
 export {
   DB_EVIDENCE_KIND, DB_FACT_CONFIDENCE, dbSlugPart, primaryCommentPhrase, associationObjectId,
   validateDbTableEvidence, dbDocumentGaps,
-  renderDbTable, renderDictionary, renderRelation, relationBasis, relationReviewBrief, compileDbDocument,
+  renderDbTable, renderDictionary, renderRelation, relationBasis, relationReviewBrief, compileDbDocument, pageSlugs,
 } from './db-document.js'
 export {
   ASSERTION_STANCES, DB_EMPHASIS, stableStringify, hashStable, validateAssertion, validateAssertions,
@@ -38,6 +38,7 @@ export {
 export {
   RETRIEVAL_FACETS, OBJECT_KINDS, validateRetrievalHit, scoreRetrievalHit, resolveRetrievalHits,
 } from './retrieval.js'
+export { retrievalCaliber } from './caliber.js'
 export { projectDbMaterial } from './project-db.js'
 export { projectDepositMaterial, isDepositMaterial } from './project-deposit.js'
 export {
@@ -52,7 +53,9 @@ export {
   hasErrorGaps, isVerdictComplete, isVerdictAbstain,
 } from './completeness.js'
 export {
-  EXTRACT_SUPPORT, EXTRACT_NODE_KINDS, validateEvidenceAnchor, validateExtractNode,
+  EXTRACT_SUPPORT, EXTRACT_NODE_KINDS, EXTRACT_NODE_SPEC, EXTRACT_LINK_SPEC, EXTRACT_ANCHOR_SPEC,
+  extractNodeJsonSchema, extractLinkJsonSchema, jsonSchemaOf,
+  validateEvidenceAnchor, validateExtractNode,
   validateExtractLink, validateExtractBundle, extractHashOf, mergeExtractDelta, countExtractAdditions,
 } from './extract-bundle.js'
 export {

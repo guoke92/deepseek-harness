@@ -20,6 +20,13 @@ export const pageRecord = z.object({
   links: z.array(z.string()),
   backlinks: z.array(z.string()),
   knowledgeBaseId: z.string().min(1).optional(),
+  /** 本页对应的 canonical 对象 id。写入时解析，不靠 slug 拼接。 */
+  subjectId: z.string().min(1).optional(),
+  /** 本页由哪些原料的哪一代投影生成。 */
+  builtFrom: z.object({
+    materials: z.array(z.object({ id: z.string().min(1), projectionFp: z.string().min(1) })).optional(),
+    decisionId: z.string().min(1).optional(),
+  }).optional(),
   processingTrace: z.array(z.object({
     id: z.string().min(1),
     name: z.string().min(1),
@@ -66,7 +73,30 @@ export const materialRecord = z.object({
   assertions: z.array(z.record(z.string(), z.unknown())).optional(),
   structureHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   profileHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-  refreshKind: z.enum(['profile']).optional(),
+  /** 派生件的代际记录：抽取、投影、页面各自一组指纹。 */
+  artifacts: z.object({
+    extract: z.object({
+      fp: z.string().min(1),
+      hash: z.string().min(1),
+      verdict: z.enum(['complete', 'incomplete', 'abstain']),
+      sealedAt: z.string().min(1).nullable().optional(),
+      legacy: z.boolean().optional(),
+    }).passthrough().optional(),
+    projection: z.object({
+      pageFp: z.string().min(1),
+      extractHash: z.string().min(1),
+      objects: z.number().int().nonnegative().optional(),
+      hits: z.number().int().nonnegative().optional(),
+      hitIds: z.array(z.string().min(1)).optional(),
+      at: z.string().min(1).optional(),
+    }).passthrough().optional(),
+    pages: z.object({
+      pageFp: z.string().min(1),
+      policy: z.enum(['required', 'none']),
+      slugs: z.array(z.string().min(1)).optional(),
+      at: z.string().min(1).optional(),
+    }).passthrough().optional(),
+  }).passthrough().optional(),
   processingTrace: z.array(z.object({
     id: z.string().min(1),
     name: z.string().min(1),

@@ -2,9 +2,7 @@
  * 数据源注册表。凭据只以密文保存；列表与描述接口只返回掩码。
  * 写入经单写者队列。存储表由调用方注入（storage domain 的 table 或内存表）。
  */
-import { SCHEMA_VERSION } from '@local/contracts'
-
-const DATASOURCE_TYPES = ['postgresql', 'mysql', 'mongodb']
+import { DATASOURCE_TYPES, SCHEMA_VERSION } from '@local/contracts'
 
 function defaultPort(type) {
   if (type === 'mysql') return 3306

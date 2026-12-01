@@ -23,9 +23,9 @@ const newDec = (over = {}) => ({
   body: '# ca_fee_order\n\n订单表，见 [[concept/order_status]]。', ...over,
 })
 
-test('a review decision opens a proposal and does not create a page', () => {
+test('a review decision opens a proposal and does not create a page', async () => {
   const { store, env } = world()
-  const r = applyDecision(newDec({ review: { reasons: ['样本不足'] }, confidence: 0.4, body: '# ca_fee_order\n\n待核。' }), env)
+  const r = await applyDecision(newDec({ review: { reasons: ['样本不足'] }, confidence: 0.4, body: '# ca_fee_order\n\n待核。' }), env)
   assert.equal(r.outcome, 'proposal')
   assert.equal(store.pages.get('entity/ca_fee_order'), undefined)
   const proposal = store.proposals.list()[0]
@@ -33,9 +33,9 @@ test('a review decision opens a proposal and does not create a page', () => {
   assert.equal(proposal.status, 'open')
 })
 
-test('high confidence new decision publishes version 1 and records links', () => {
+test('high confidence new decision publishes version 1 and records links', async () => {
   const { store, env } = world()
-  const r = applyDecision(newDec(), env)
+  const r = await applyDecision(newDec(), env)
   assert.equal(r.outcome, 'published')
   const p = store.pages.get('entity/ca_fee_order')
   assert.equal(p.status, 'published')
@@ -45,9 +45,9 @@ test('high confidence new decision publishes version 1 and records links', () =>
   assert.equal(p.title, 'ca_fee_order')
 })
 
-test('mid confidence new decision lands as a draft only; published content is not touched', () => {
+test('mid confidence new decision lands as a draft only; published content is not touched', async () => {
   const { store, env } = world()
-  const r = applyDecision(newDec({ confidence: 0.6 }), env)
+  const r = await applyDecision(newDec({ confidence: 0.6 }), env)
   assert.equal(r.outcome, 'draft')
   const p = store.pages.get('entity/ca_fee_order')
   assert.equal(p.status, 'draft_only')
@@ -55,19 +55,19 @@ test('mid confidence new decision lands as a draft only; published content is no
   assert.equal(p.version, 0)
 })
 
-test('low confidence decision is logged and writes nothing', () => {
+test('low confidence decision is logged and writes nothing', async () => {
   const { store, env } = world()
-  const r = applyDecision(newDec({ confidence: 0.2 }), env)
+  const r = await applyDecision(newDec({ confidence: 0.2 }), env)
   assert.equal(r.outcome, 'log')
   assert.equal(store.pages.get('entity/ca_fee_order'), undefined)
   assert.equal(store.logLines().length, 1)
 })
 
-test('a low-confidence update writes a draft while the published body keeps being served', () => {
+test('a low-confidence update writes a draft while the published body keeps being served', async () => {
   const { store, env } = world()
-  applyDecision(newDec(), env)
+  await applyDecision(newDec(), env)
   const before = store.pages.get('entity/ca_fee_order')
-  const r = applyDecision({ schemaVersion: 1, action: 'update', slug: 'entity/ca_fee_order', confidence: 0.6, rationale: '补充', evidenceRefs: ['raw_bbbbbb'], body: null, patch: { upsert: { 'CLOSED': '已关闭' } } }, env)
+  const r = await applyDecision({ schemaVersion: 1, action: 'update', slug: 'entity/ca_fee_order', confidence: 0.6, rationale: '补充', evidenceRefs: ['raw_bbbbbb'], body: null, patch: { upsert: { 'CLOSED': '已关闭' } } }, env)
   assert.equal(r.outcome, 'draft')
   const after = store.pages.get('entity/ca_fee_order')
   assert.equal(after.status, 'published_with_draft')
@@ -76,10 +76,10 @@ test('a low-confidence update writes a draft while the published body keeps bein
   assert.equal(store.pages.list().length, 1, 'draft and published share one record')
 })
 
-test('a high-confidence update publishes, bumps version and snapshots the previous published body', () => {
+test('a high-confidence update publishes, bumps version and snapshots the previous published body', async () => {
   const { store, env } = world()
-  applyDecision(newDec(), env)
-  const r = applyDecision({ schemaVersion: 1, action: 'update', slug: 'entity/ca_fee_order', confidence: 0.95, rationale: '确认', evidenceRefs: ['raw_bbbbbb'], body: null, patch: { upsert: { 'PAID': '已缴费' } } }, env)
+  await applyDecision(newDec(), env)
+  const r = await applyDecision({ schemaVersion: 1, action: 'update', slug: 'entity/ca_fee_order', confidence: 0.95, rationale: '确认', evidenceRefs: ['raw_bbbbbb'], body: null, patch: { upsert: { 'PAID': '已缴费' } } }, env)
   assert.equal(r.outcome, 'published')
   const p = store.pages.get('entity/ca_fee_order')
   assert.equal(p.version, 2)
@@ -87,17 +87,17 @@ test('a high-confidence update publishes, bumps version and snapshots the previo
   assert.equal(store.revisions.get('entity/ca_fee_order', 1).body, '# ca_fee_order\n\n订单表，见 [[concept/order_status]]。')
 })
 
-test('new on an existing page and update on a missing page are rejected, not silently merged', () => {
+test('new on an existing page and update on a missing page are rejected, not silently merged', async () => {
   const { env } = world()
-  applyDecision(newDec(), env)
-  assert.equal(applyDecision(newDec(), env).outcome, 'rejected')
-  assert.equal(applyDecision({ ...newDec(), action: 'update', body: null, patch: { upsert: { A: 'b' } }, slug: 'concept/none' }, env).outcome, 'rejected')
+  await applyDecision(newDec(), env)
+  assert.equal((await applyDecision(newDec(), env)).outcome, 'rejected')
+  assert.equal((await applyDecision({ ...newDec(), action: 'update', body: null, patch: { upsert: { A: 'b' } }, slug: 'concept/none' }, env)).outcome, 'rejected')
 })
 
-test('delete decisions only create a delete proposal, the page stays published', () => {
+test('delete decisions only create a delete proposal, the page stays published', async () => {
   const { store, env } = world()
-  applyDecision(newDec(), env)
-  const r = applyDecision({ schemaVersion: 1, action: 'delete', slug: 'entity/ca_fee_order', confidence: 0.99, rationale: '源表已下线', evidenceRefs: ['raw_abc123'], body: null }, { ...env, decisionId: 'dec_1' })
+  await applyDecision(newDec(), env)
+  const r = await applyDecision({ schemaVersion: 1, action: 'delete', slug: 'entity/ca_fee_order', confidence: 0.99, rationale: '源表已下线', evidenceRefs: ['raw_abc123'], body: null }, { ...env, decisionId: 'dec_1' })
   assert.equal(r.outcome, 'proposal')
   assert.equal(store.pages.get('entity/ca_fee_order').status, 'published')
   const props = store.proposals.list()
@@ -106,11 +106,11 @@ test('delete decisions only create a delete proposal, the page stays published',
   assert.equal(props[0].status, 'open')
 })
 
-test('promote draft overwrites published content, bumps version and keeps history', () => {
+test('promote draft overwrites published content, bumps version and keeps history', async () => {
   const { store, env } = world()
-  applyDecision(newDec(), env)
-  applyDecision({ schemaVersion: 1, action: 'update', slug: 'entity/ca_fee_order', confidence: 0.6, rationale: '草稿', evidenceRefs: ['raw_bbbbbb'], body: null, patch: { upsert: { CLOSED: '已关闭' } } }, env)
-  const r = promoteDraft('entity/ca_fee_order', env)
+  await applyDecision(newDec(), env)
+  await applyDecision({ schemaVersion: 1, action: 'update', slug: 'entity/ca_fee_order', confidence: 0.6, rationale: '草稿', evidenceRefs: ['raw_bbbbbb'], body: null, patch: { upsert: { CLOSED: '已关闭' } } }, env)
+  const r = await promoteDraft('entity/ca_fee_order', env)
   assert.equal(r.ok, true)
   const p = store.pages.get('entity/ca_fee_order')
   assert.equal(p.status, 'published')
@@ -120,11 +120,11 @@ test('promote draft overwrites published content, bumps version and keeps histor
   assert.equal(store.revisions.list('entity/ca_fee_order').length, 1)
 })
 
-test('revert writes the old snapshot as a new version and keeps every earlier version', () => {
+test('revert writes the old snapshot as a new version and keeps every earlier version', async () => {
   const { store, env } = world()
-  applyDecision(newDec(), env)
-  applyDecision({ schemaVersion: 1, action: 'update', slug: 'entity/ca_fee_order', confidence: 0.95, rationale: '确认', evidenceRefs: ['raw_bbbbbb'], body: null, patch: { upsert: { PAID: '已缴费' } } }, env)
-  const r = revertTo('entity/ca_fee_order', 1, env)
+  await applyDecision(newDec(), env)
+  await applyDecision({ schemaVersion: 1, action: 'update', slug: 'entity/ca_fee_order', confidence: 0.95, rationale: '确认', evidenceRefs: ['raw_bbbbbb'], body: null, patch: { upsert: { PAID: '已缴费' } } }, env)
+  const r = await revertTo('entity/ca_fee_order', 1, env)
   assert.equal(r.ok, true)
   const p = store.pages.get('entity/ca_fee_order')
   assert.equal(p.version, 3)
@@ -133,21 +133,21 @@ test('revert writes the old snapshot as a new version and keeps every earlier ve
   assert.equal(store.revisions.list('entity/ca_fee_order').length, 2)
 })
 
-test('a missing page or version refuses revert and promotion', () => {
+test('a missing page or version refuses revert and promotion', async () => {
   const { env } = world()
-  assert.equal(revertTo('entity/none', 1, env).ok, false)
-  assert.equal(promoteDraft('entity/none', env).ok, false)
+  assert.equal((await revertTo('entity/none', 1, env)).ok, false)
+  assert.equal((await promoteDraft('entity/none', env)).ok, false)
 })
 
-test('log lines follow the log.md format and every decision is logged', () => {
+test('log lines follow the log.md format and every decision is logged', async () => {
   const { store, env } = world()
-  applyDecision(newDec(), env)
+  await applyDecision(newDec(), env)
   const lines = store.logLines()
   assert.equal(lines.length, 1)
   assert.match(lines[0], /^## \[.+\] publish \| entity\/ca_fee_order \| /)
 })
 
-test('items merge keeps unmentioned entries and text outside the items section', () => {
+test('items merge keeps unmentioned entries and text outside the items section', async () => {
   const body = '# 字段\n\n说明段。\n\n## 条目\n- PAID：已缴费\n- CLOSED：已关闭\n\n尾注。'
   const out = mergeItems(body, { upsert: { PAID: '已付款', NEW: '新码' }, remove: ['CLOSED'] })
   const { prelude, items, tail } = parseItems(out)
@@ -156,13 +156,13 @@ test('items merge keeps unmentioned entries and text outside the items section',
   assert.deepEqual(tail, ['尾注。'])
 })
 
-test('items merge keeps the position of an overwritten key', () => {
+test('items merge keeps the position of an overwritten key', async () => {
   const out = mergeItems('## 条目\n- A：1\n- B：2\n- C：3', { upsert: { B: '二' } })
   assert.deepEqual([...parseItems(out).items.keys()], ['A', 'B', 'C'])
   assert.equal(parseItems(out).items.get('B'), '二')
 })
 
-test('link read model: dead links and graph overview with trace edges between summary and entity pages', () => {
+test('link read model: dead links and graph overview with trace edges between summary and entity pages', async () => {
   const pages = [
     { slug: 'summary/ds3', pageType: 'summary', title: 'ds3', status: 'published', published: { body: '见 [[entity/a]] 与 [[entity/missing]]', sources: ['raw_1'] } },
     { slug: 'entity/a', pageType: 'entity', title: 'a', status: 'published', published: { body: '指向 [[concept/c]]', sources: ['raw_1'] } },
@@ -178,7 +178,7 @@ test('link read model: dead links and graph overview with trace edges between su
   assert.equal(graphExpand(pages, 'nope').nodes.length, 0)
 })
 
-test('expansion respects node cap and reports truncation', () => {
+test('expansion respects node cap and reports truncation', async () => {
   const pages = Array.from({ length: 6 }, (_, i) => ({
     slug: `concept/n${i}`, pageType: 'concept', title: `n${i}`, status: 'published',
     published: { body: i < 5 ? `[[concept/n${i + 1}]]` : '', sources: [] },
@@ -250,9 +250,34 @@ test('replay of the same fixed material produces the same page content hash', as
   assert.equal(await run(), await run())
 })
 
-test('a heading-only body still gets a non-empty summary and publishes', () => {
+test('a heading-only body still gets a non-empty summary and publishes', async () => {
   const { store, env } = world()
-  const r = applyDecision(newDec({ body: '# 只有标题' }), env)
+  const r = await applyDecision(newDec({ body: '# 只有标题' }), env)
   assert.equal(r.outcome, 'published')
   assert.equal(store.pages.get('entity/ca_fee_order').published.summary, '只有标题')
+})
+
+test('log keys stay contiguous after an existing run, not colliding on size', async () => {
+  const { store, env } = world()
+  for (let i = 0; i < 70; i++) {
+    await applyDecision(newDec({ confidence: 0.2, rationale: `低 ${i}` }), env)
+  }
+  const keys = [...store.logLines()]
+  assert.equal(keys.length, 70)
+  const stored = createMemoryTable()
+  const second = createWikiStore({ pages: createMemoryTable(), proposals: createMemoryTable(), revisions: createMemoryTable(), logTable: stored, now })
+  await second.log({ type: 'decide', ref: 'x', summary: 'y' })
+  const [first] = stored.entries()
+  assert.equal(first[0], '000000000')
+})
+
+test('a page write failure surfaces as a rejection instead of a silent publish', async () => {
+  const { env } = world()
+  const failing = {
+    ...env,
+    pages: { get: () => undefined, put: async () => { throw new Error('storage offline') } },
+  }
+  const result = await applyDecision(newDec(), failing)
+  assert.equal(result.outcome, 'rejected')
+  assert.match(result.reason, /storage offline/)
 })
