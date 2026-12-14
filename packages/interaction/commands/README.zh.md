@@ -45,7 +45,7 @@ ctx.commands.register({
 })
 ```
 
-处理器返回 `success` 或 `error`，并可附带由适配器渲染的 UI 文本。`recordInput` 默认为 true；若载荷由命令自己的权威领域事件持有，命令会将 `recordInput` 设为 false，避免会话日志重复记录该输入。同一作用域内重复注册同名命令会抛出异常。
+处理器返回 `success` 或 `error`，并可附带由适配器渲染的 UI 文本。`recordInput` 默认为 true；若载荷由命令自己的权威领域事件持有，命令会将 `recordInput` 设为 false，避免会话日志重复记录该输入。`recordResult` 默认为 true；面板 RPC 设为 false 时，调用方仍收到 `text`，`command/done` 不再保存这份副本。`recordLifecycle` 默认为 true；面板 RPC 设为 false 时，调用方仍收到结果，但不会写入 `command/run` 或 `command/done`。`listed` 默认列入发现菜单；设为 false 时命令仍可执行，但不会出现在发现菜单里。同一作用域内重复注册同名命令会抛出异常。
 
 ### 命令语法
 
@@ -67,7 +67,7 @@ ctx.commands.register({
 
 ### 取消
 
-调用方的中止信号会让注册表停止等待处理器；无视信号的处理器可能在调用方停止等待后继续产生自身的外部副作用。被取消或抛异常的处理器在日志中以 `command/done` 错误结算。
+调用方的中止信号会让注册表停止等待处理器；无视信号的处理器可能在调用方停止等待后继续产生自身的外部副作用。`recordLifecycle` 不为 false 时，被取消或抛异常的处理器在日志中以 `command/done` 错误结算。
 
 -----
 
@@ -90,7 +90,7 @@ ctx.commands.register({
 
 ### 生命周期事件
 
-`execute()` 会生成一个 `commandId`，在处理器运行前追加 `command/run`，并在结算时追加携带结果类型与原样文本的 `command/done`；确切载荷字段见 [`src/index.ts`](src/index.ts)。成功结果可以通过 `sourceEventSeq` 指向更早的一条非命令权威领域事件；处理器抛出或被中止时以 `kind: 'error'` 结算。两个事件都作为仅用于日志的事件直接独立追加：没有轮次包裹它们，持久化机制会在常规检查点和销毁期间排空这些事件。未通过准入的输入（语法无效或名称未知）不记录任何事件。
+`execute()` 会生成一个 `commandId`，在处理器运行前追加 `command/run`，并在结算时追加携带结果类型与原样文本的 `command/done`；`recordLifecycle` 为 false 时两条事件都不写。`recordResult: false` 仍会追加 `command/done`，但省略 `text`。确切载荷字段见 [`src/index.ts`](src/index.ts)。成功结果可以通过 `sourceEventSeq` 指向更早的一条非命令权威领域事件；处理器抛出或被中止时以 `kind: 'error'` 结算。两个事件都作为仅用于日志的事件直接独立追加：没有轮次包裹它们，持久化机制会在常规检查点和销毁期间排空这些事件。未通过准入的输入（语法无效或名称未知）不记录任何事件。
 
 ### 作用域
 

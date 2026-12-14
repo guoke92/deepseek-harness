@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-01-knowledge-derivation-fingerprints-and-identity.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-01-knowledge-derivation-fingerprints-and-identity.md
+/agent-note-knowledge-derivation-fingerprints-and-object-identity:
+  en: 86d0f4b8648fadb0
+  zh: 7351095c0b73585d
+/agent-note-knowledge-derivation-fingerprints-and-object-identity/problem:
+  en: 0d84c68bb0d1a12d
+  zh: a89d5bf302e8f69e
+/agent-note-knowledge-derivation-fingerprints-and-object-identity/decision:
+  en: 82d6af1d8c709dd9
+  zh: a349f5682ecf334a
+/agent-note-knowledge-derivation-fingerprints-and-object-identity/alternatives-considered:
+  en: 58ff72c808acb0aa
+  zh: a2df43c72c3011dd
+/agent-note-knowledge-derivation-fingerprints-and-object-identity/consequences:
+  en: 05624f93e596119d
+  zh: f243962a63bb1fc7
+/agent-note-knowledge-derivation-fingerprints-and-object-identity/required-verification:
+  en: 43a9b602c779c947
+  zh: a09ef9d4151466f9

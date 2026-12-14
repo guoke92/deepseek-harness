@@ -45,7 +45,7 @@ ctx.commands.register({
 })
 ```
 
-The handler returns `success` or `error` plus optional UI text that the adapter renders. `recordInput` defaults to true; a command whose own authoritative domain event already carries the payload sets it to false so the session log does not duplicate the input. Registering the same name twice in one scope throws.
+The handler returns `success` or `error` plus optional UI text that the adapter renders. `recordInput` defaults to true; a command whose own authoritative domain event already carries the payload sets it to false so the session log does not duplicate the input. `recordResult` defaults to true; a panel RPC sets it to false so the caller still receives `text` while `command/done` omits that copy. `recordLifecycle` defaults to true; a panel RPC sets it to false so execution returns the result without appending `command/run` or `command/done`. `listed` defaults to included; set it false to keep execution available while omitting the command from discovery menus. Registering the same name twice in one scope throws.
 
 ### Command syntax
 
@@ -67,7 +67,7 @@ The stateless `@deepseek-ai/dsh-commands/builtin` entry shares first-party ident
 
 ### Cancellation
 
-The caller's abort signal stops the registry from awaiting a handler; a handler that ignores the signal may continue its own external side effects after the caller stops waiting. A cancelled or thrown handler settles as a `command/done` error in the log.
+The caller's abort signal stops the registry from awaiting a handler; a handler that ignores the signal may continue its own external side effects after the caller stops waiting. A cancelled or thrown handler settles as a `command/done` error in the log when `recordLifecycle` is not false.
 
 -----
 
@@ -90,7 +90,7 @@ The observable behavior is covered in [Use this package](#use-this-package); thi
 
 ### Lifecycle events
 
-`execute()` mints a `commandId`, appends `command/run` before the handler runs, and appends `command/done` at settlement with the outcome kind and verbatim text; the exact payload fields live in [`src/index.ts`](src/index.ts). A successful result may name an earlier non-command authoritative domain event through `sourceEventSeq`; a thrown or aborted handler settles as `kind: 'error'`. Both events are direct standalone log-only appends: no turn wraps them, and persistence drains them at ordinary checkpoints and teardown. Admission misses (invalid syntax or unknown name) log nothing.
+`execute()` mints a `commandId`, appends `command/run` before the handler runs, and appends `command/done` at settlement with the outcome kind and verbatim text, unless `recordLifecycle` is false. `recordResult: false` still appends `command/done` but omits `text`. The exact payload fields live in [`src/index.ts`](src/index.ts). A successful result may name an earlier non-command authoritative domain event through `sourceEventSeq`; a thrown or aborted handler settles as `kind: 'error'`. Both events are direct standalone log-only appends: no turn wraps them, and persistence drains them at ordinary checkpoints and teardown. Admission misses (invalid syntax or unknown name) log nothing.
 
 ### Scoping
 
