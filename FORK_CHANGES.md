@@ -1,9 +1,9 @@
 # Fork changes vs official `deepseek-ai/deepseek-harness`
 
-Sync branch: `sync/upstream-reapply-20261201`
-Base: `upstream/master` (`841f76d3c5`, includes `dsh-v0.2.3-alpha.3`)
-Pre-sync backup: branch `backup/pre-upstream-sync-20261201-155628`, tag `backup-pre-upstream-sync-20261201-155628` (`043e38c12c`)
-Prior backup (kept): `backup/pre-upstream-sync-20261105-095546`
+Sync branch: `sync/upstream-reapply-20261215`
+Base: `upstream/master` (`5cbf6b8d61`, includes `dsh-v0.3.0-rc.2`)
+Pre-sync backup: branch `backup/pre-upstream-sync-20261215-072044`, tag `backup-pre-upstream-sync-20261215-072044` (`4c74cc7d79`)
+Prior backups (kept): `backup/pre-upstream-sync-20261201-155628`, `backup/pre-upstream-sync-20261105-095546`
 
 Strategy: take official master as the tree, then re-apply only core analysis features.
 
@@ -12,7 +12,7 @@ Strategy: take official master as the tree, then re-apply only core analysis fea
 | Area | Paths | Reason |
 |------|-------|--------|
 | Local analysis plugins | moved to [guoke92/dsh-local-plugins](https://github.com/guoke92/dsh-local-plugins); harness keeps `local-plugins/README.md` pointer | Core product lives outside this fork |
-| Knowledge Agent Notes | `.agents/notes/implemented/architecture/2026-11-10-*`, `2026-12-01-*` | Shipped derivation fingerprints / extract-corroborate rationale |
+| Knowledge Agent Notes | `.agents/notes/implemented/architecture/2026-11-10-knowledge-extract-corroborate-rounds*`, `2026-12-01-knowledge-derivation-fingerprints-and-identity*`, rejected `2026-11-09-knowledge-coarse-fine-compile*` | Shipped derivation fingerprints / extract-corroborate rationale |
 | Panel command flags | `packages/interaction/commands/**`, `docs/subsystems/commands*` | `listed` / `recordResult` / `recordLifecycle` so panel RPCs do not pollute chat/session |
 | Hide panel commands in chat | `packages/client/ui-chat/.../chat-visibility.ts` (+ test) | Hide `wiki` / `datasource` / `memory`; merged with upstream Team + system-prompt rules |
 | Honor `listed: false` | `packages/client/ui-commands/.../service.ts` (+ test) | Command palette must not list panel RPCs |
@@ -33,9 +33,11 @@ Strategy: take official master as the tree, then re-apply only core analysis fea
 
 ## Completeness notes
 
-- `local-plugins/` is restored from the pre-sync backup tip.
+- `local-plugins/` in this repo is only the install pointer. Plugin sources stay in [guoke92/dsh-local-plugins](https://github.com/guoke92/dsh-local-plugins).
 - Wiki compile status marks register on `sidebar.panellist.trailing` (upstream slot), not the old fork-only accessory slot.
 - `api-catalog` CommandDefinition strings are no longer maintained.
+- Desktop boot coverage lives in `apps/web/tests/desktop-boot.client.spec.ts` (the old `desktop-boot.spec.ts` path is gone upstream).
+- Command README source-map and builtin-entry paragraphs stay on the upstream text; only the `recordResult` / `recordLifecycle` / `listed` sentences are fork-owned.
 
 ## Plugin extraction (2026-12-01)
 
